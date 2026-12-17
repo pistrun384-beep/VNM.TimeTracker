@@ -89,7 +89,7 @@ if (args[0] == "--test")
     await service.CreateAsync(new("3", "КД", "Пустой", false));
     var second = Report.Example()[0] with { Id = 0, OrderNumber = "2", Hours = 2.5m };
     await service.AddAsync(second);
-    await service.AddAsync(second with { State = WorkState.Cancelled, Hours = 1m });
+    await service.AddAsync(second with { Id = 0, State = WorkState.Cancelled, Hours = 1m });
     await service.CompleteAsync("1");
     var rejected = false;
     try { await service.AddAsync(Report.Example()[0] with { Id = 0 }); }

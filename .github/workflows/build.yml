@@ -48,3 +48,7 @@ jobs:
         run: dotnet test tests/VNM.TimeTracker.PostgresTests -c Release
         env:
           VNM_CONNECTION: Host=localhost;Database=vnm_ci;Username=postgres;Password=local_ci_only
+      - name: Confirm empty migration outside checkout
+        run: bash tools/ci/check-migration.sh
+        env:
+          VNM_CONNECTION: Host=localhost;Database=vnm_ci;Username=postgres;Password=local_ci_only
