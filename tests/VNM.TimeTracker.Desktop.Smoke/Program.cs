@@ -72,6 +72,7 @@ internal static class Program
                 vm.RoleIndex = 2;
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
+                await CheckDates(window, app);
                 await CheckReport(window, vm);
                 vm.NavigateCommand.Execute("overview");
                 app.ApplyTheme(!app.Dark);
@@ -90,6 +91,37 @@ internal static class Program
             }
         }, DispatcherPriority.ApplicationIdle);
         return app.Run();
+    }
+
+    private static async Task CheckDates(MainWindow window, App app)
+    {
+        var picker = (DatePicker)window.FindName("ReportFrom");
+        for (int i = 0; i < 2; i++)
+        {
+            app.ApplyTheme(!app.Dark);
+            await Layout(window);
+            var editor = (TextBox)picker.Template.FindName("PART_TextBox", picker);
+            var hint = (TextBlock)editor.Template.FindName("Hint", editor);
+            var host = (ScrollViewer)editor.Template.FindName("PART_ContentHost", editor);
+            bool Centered(FrameworkElement part) =>
+                Math.Abs(part.TranslatePoint(new Point(0, part.ActualHeight / 2), picker).Y -
+                    picker.ActualHeight / 2) <= 1;
+            Require(hint.IsVisible && Centered(hint) && hint.ActualWidth >= hint.DesiredSize.Width,
+                "Empty date alignment");
+            picker.SelectedDate = new DateTime(2026, 12, 10);
+            await Layout(window);
+            Require(!hint.IsVisible && editor.Text == "10.12.2026" && Centered(host) &&
+                host.ExtentWidth <= host.ViewportWidth + 1, "Selected date alignment");
+            var button = (Button)picker.Template.FindName("PART_Button", picker);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Layout(window);
+            Require(picker.IsDropDownOpen, "Calendar button");
+            picker.IsDropDownOpen = false;
+            picker.SelectedDate = null;
+            ((Button)window.FindName("ThemeSwitch")).Focus();
+            await Layout(window);
+        }
+        Console.WriteLine("OK: date placeholders, selected text and calendar in both themes.");
     }
 
     private static async Task CheckReport(MainWindow window, MainViewModel vm)

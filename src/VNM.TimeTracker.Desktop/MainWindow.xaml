@@ -223,7 +223,7 @@
              </StackPanel>
              <StackPanel Grid.Column="1" Margin="0,0,14,0">
               <TextBlock Style="{StaticResource Label}" Text="Дата завершения с"/>
-              <DatePicker Height="38" SelectedDate="{Binding FromDate, Mode=TwoWay}"
+              <DatePicker x:Name="ReportFrom" Height="38" SelectedDate="{Binding FromDate, Mode=TwoWay}"
                           AutomationProperties.Name="Начало периода отчёта"/>
              </StackPanel>
              <StackPanel Grid.Column="2" Margin="0,0,14,0">
