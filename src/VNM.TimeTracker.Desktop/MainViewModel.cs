@@ -57,6 +57,45 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool confirming;
     [ObservableProperty] private bool busy;
 
+    [ObservableProperty] private string orderQuery = "";
+    [ObservableProperty] private int orderFilter;
+    [ObservableProperty] private Order[] visibleOrders = [];
+    public string[] Filters { get; } = ["Все заказы", "Открытые", "Закрытые"];
+    public string OrderCount => $"Найдено {VisibleOrders.Length} из {Items.Length}";
+    public string CurrentOrder => Selected is null ? "Заказ не выбран" : $"№ {Selected.Number}  ·  {Selected.Name}";
+
+    // Filtering may clear the ListBox selection. Only a deliberate choice changes the journal.
+    public Order? HighlightedOrder
+    {
+        get => Selected != null && VisibleOrders.Contains(Selected) ? Selected : null;
+        set
+        {
+            if (!Busy && value != null && VisibleOrders.Contains(value)) Selected = value;
+        }
+    }
+
+    partial void OnOrderQueryChanged(string value) => FilterOrders();
+    partial void OnOrderFilterChanged(int value) => FilterOrders();
+    partial void OnItemsChanged(Order[] value) => FilterOrders();
+
+    private void FilterOrders()
+    {
+        string query = OrderQuery.Trim();
+        bool Match(string field) => field.Contains(query, StringComparison.OrdinalIgnoreCase);
+        VisibleOrders = Items.Where(o =>
+            (OrderFilter == 0 || (OrderFilter == 2) == o.IsCompleted) &&
+            (Match(o.Number) || Match(o.Designation) || Match(o.Name))).ToArray();
+        OnPropertyChanged(nameof(OrderCount));
+        OnPropertyChanged(nameof(HighlightedOrder));
+    }
+
+    [RelayCommand]
+    private void ClearFilters()
+    {
+        OrderQuery = "";
+        OrderFilter = 0;
+    }
+
     public bool Manager => RoleIndex == 0;
     public bool Engineer => RoleIndex == 1;
     public bool Economist => RoleIndex == 2;
@@ -94,7 +133,7 @@ public partial class MainViewModel : ObservableObject
         Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
         EmployeeName = employee, Department = department, WorkTypeName = type,
         State = States[(int)w.State], Time = Format(w.Hours),
-        Start = w.Started.ToString("dd.MM.yyyy"), End = w.Finished?.ToString("dd.MM.yyyy") ?? "—"
+        Dates = $"{w.Started:dd.MM.yyyy}  →\n{w.Finished?.ToString("dd.MM.yyyy") ?? "—"}"
     };
 
     private void UpdateScreen()
@@ -110,6 +149,8 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Editable));
         OnPropertyChanged(nameof(CanAdd));
         OnPropertyChanged(nameof(DirectoryHint));
+        OnPropertyChanged(nameof(HighlightedOrder));
+        OnPropertyChanged(nameof(CurrentOrder));
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(Total));
         OnPropertyChanged(nameof(Overall));
@@ -202,6 +243,7 @@ public partial class MainViewModel : ObservableObject
             Items = list;
             Selected = current;
             if (changedOrder) ResetWork();
+            if (saved && HighlightedOrder == null) ClearFilters();
             Summary.Load(report);
             Ready = true;
             UpdateScreen();

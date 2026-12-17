@@ -79,8 +79,95 @@
   </Border>
   <TextBlock x:Name="StorageMode" DockPanel.Dock="Bottom" Margin="30,0,30,12" Foreground="#52677D"
              Text="Демо-режим   ·   После выхода изменения будут потеряны"/>
+  <Border DockPanel.Dock="Left" Width="248" Margin="0,0,0,12" Background="White"
+          Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
+   <DockPanel Margin="16,20,16,12">
+    <StackPanel DockPanel.Dock="Top">
+     <TextBlock Text="Заказы" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,16"/>
+     <TextBlock Style="{StaticResource Label}" Text="Номер, название, обозначение"/>
+     <TextBox Text="{Binding OrderQuery, UpdateSourceTrigger=PropertyChanged}"
+              AutomationProperties.Name="Поиск заказов"/>
+     <ComboBox Margin="0,8,0,12" ItemsSource="{Binding Filters}" SelectedIndex="{Binding OrderFilter}"
+               AutomationProperties.Name="Статус заказа"/>
+     <DockPanel Margin="0,0,0,12">
+      <Button DockPanel.Dock="Right" Content="Сбросить" Command="{Binding ClearFiltersCommand}"
+              Padding="10,0" Background="#42566D" FontSize="12" Height="28"/>
+      <TextBlock Text="{Binding OrderCount}" VerticalAlignment="Center" FontSize="13" Foreground="#52677D"/>
+     </DockPanel>
+    </StackPanel>
+    <Grid>
+     <ListBox x:Name="OrderList" ItemsSource="{Binding VisibleOrders}" BorderThickness="0"
+              SelectedItem="{Binding HighlightedOrder, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Заказы">
+      <ListBox.ItemContainerStyle>
+       <Style TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Margin" Value="0,0,0,6"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+         <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+           <Border x:Name="Tile" Background="#F4F7FA" CornerRadius="8" Padding="10"
+                   BorderThickness="1" BorderBrush="Transparent">
+            <ContentPresenter/>
+           </Border>
+           <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+             <Setter TargetName="Tile" Property="Background" Value="#E7EFF6"/>
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+             <Setter TargetName="Tile" Property="Background" Value="#E2F4F1"/>
+             <Setter TargetName="Tile" Property="BorderBrush" Value="#08766F"/>
+            </Trigger>
+           </ControlTemplate.Triggers>
+          </ControlTemplate>
+         </Setter.Value>
+        </Setter>
+       </Style>
+      </ListBox.ItemContainerStyle>
+      <ListBox.ItemTemplate>
+       <DataTemplate>
+        <StackPanel>
+         <DockPanel>
+          <TextBlock DockPanel.Dock="Right" FontSize="12" Margin="6,0,0,0">
+           <TextBlock.Style>
+            <Style TargetType="TextBlock">
+             <Setter Property="Text" Value="Открыт"/>
+             <Setter Property="Foreground" Value="#086B71"/>
+             <Style.Triggers>
+              <DataTrigger Binding="{Binding IsCompleted}" Value="True">
+               <Setter Property="Text" Value="Закрыт"/>
+               <Setter Property="Foreground" Value="#52677D"/>
+              </DataTrigger>
+             </Style.Triggers>
+            </Style>
+           </TextBlock.Style>
+          </TextBlock>
+          <TextBlock Text="{Binding Number, StringFormat='№ {0}'}" TextTrimming="CharacterEllipsis" Foreground="#52677D"/>
+         </DockPanel>
+         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4"/>
+         <TextBlock Text="{Binding Designation}" Foreground="#52677D" FontSize="12" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+       </DataTemplate>
+      </ListBox.ItemTemplate>
+     </ListBox>
+     <TextBlock Text="Нет подходящих заказов" Margin="6,12" Foreground="#52677D" VerticalAlignment="Top">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding HasItems, ElementName=OrderList}" Value="False">
+          <Setter Property="Visibility" Value="Visible"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+    </Grid>
+   </DockPanel>
+  </Border>
   <ScrollViewer VerticalScrollBarVisibility="Auto">
-   <StackPanel Margin="30,20,30,0">
+   <StackPanel Margin="18,20,18,0">
     <DockPanel Margin="0,0,0,16">
      <Button DockPanel.Dock="Right" Background="#284663" Content="Обновить" Command="{Binding RefreshCommand}"/>
      <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding Heading}"/>
@@ -141,27 +228,21 @@
     </Border>
     <Border Style="{StaticResource Card}" Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
      <DockPanel>
-      <StackPanel DockPanel.Dock="Right" Width="170" Margin="20,0,0,0">
+      <StackPanel DockPanel.Dock="Right" Width="126" Margin="10,0,0,0">
        <TextBlock Style="{StaticResource Label}" Text="По всем заказам"/>
        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Overall}"/>
       </StackPanel>
-      <StackPanel DockPanel.Dock="Right" Width="170">
+      <StackPanel DockPanel.Dock="Right" Width="150">
        <TextBlock Style="{StaticResource Label}" Text="Завершено по заказу"/>
        <TextBlock FontSize="22" FontWeight="SemiBold" Foreground="#086B71" Text="{Binding Total}"/>
       </StackPanel>
-      <StackPanel DockPanel.Dock="Right" Width="110" Margin="18,0,0,0">
+      <StackPanel DockPanel.Dock="Right" Width="80" Margin="10,0,0,0">
        <TextBlock Style="{StaticResource Label}" Text="Статус"/>
        <TextBlock Margin="0,7" FontWeight="SemiBold" Text="{Binding Status}"/>
       </StackPanel>
       <StackPanel>
        <TextBlock Style="{StaticResource Label}" Text="Выбранный заказ"/>
-       <ComboBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}">
-        <ComboBox.ItemTemplate>
-         <DataTemplate>
-          <TextBlock TextTrimming="CharacterEllipsis"><Run Text="№ "/><Run Text="{Binding Number, Mode=OneWay}"/><Run Text="   ·   "/><Run Text="{Binding Name, Mode=OneWay}"/><Run Text="   /   "/><Run Text="{Binding Designation, Mode=OneWay}"/></TextBlock>
-         </DataTemplate>
-        </ComboBox.ItemTemplate>
-       </ComboBox>
+       <TextBlock Text="{Binding CurrentOrder}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
       </StackPanel>
      </DockPanel>
     </Border>
@@ -221,7 +302,7 @@
       <DockPanel Margin="0,0,0,12">
        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding Manager, Converter={StaticResource Visible}}">
         <StackPanel Orientation="Horizontal" Visibility="{Binding Confirming, Converter={StaticResource Visible}}">
-         <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Закрыть выбранный заказ без возможности правки?"/>
+         <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Закрыть заказ без возможности правки?"/>
          <Button Content="Да, закрыть" Command="{Binding CloseCommand}"/>
          <Button Margin="8,0,0,0" Background="#42566D" Content="Отмена" Command="{Binding CancelCommand}"/>
         </StackPanel>
@@ -251,7 +332,7 @@
           </DataTemplate>
          </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTemplateColumn Header="Исполнитель / подразделение" Width="*" MinWidth="194">
+        <DataGridTemplateColumn Header="Исполнитель" Width="*" MinWidth="166">
          <DataGridTemplateColumn.CellTemplate>
           <DataTemplate>
            <StackPanel Margin="10,8">
@@ -261,10 +342,9 @@
           </DataTemplate>
          </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTextColumn Header="Начало" Width="120" Binding="{Binding Start, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
-        <DataGridTextColumn Header="Окончание" Width="120" Binding="{Binding End, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
+        <DataGridTextColumn Header="Период" Width="112" Binding="{Binding Dates, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
         <DataGridTextColumn Header="Состояние" Width="145" Binding="{Binding State, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
-        <DataGridTextColumn Header="Часы" Width="115" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
+        <DataGridTextColumn Header="Часы" Width="94" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
        </DataGrid.Columns>
       </DataGrid>
       <TextBlock HorizontalAlignment="Center" Margin="0,22" Foreground="#52677D" Text="{Binding EmptyHint}">
