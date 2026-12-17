@@ -117,6 +117,11 @@ internal static class Program
         await Layout(window);
         Require(notice.IsVisible && notice.Opacity > .99 && Stable(), "Visible duplicate notice");
         await Task.Delay(2500);
+        await vm.CreateCommand.ExecuteAsync(null);
+        await Task.Delay(4800);
+        await Layout(window);
+        Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(),
+            "Identical warning restarts the timer");
         vm.Title = "";
         await vm.CreateCommand.ExecuteAsync(null);
         await Task.Delay(4800);
@@ -165,6 +170,8 @@ internal static class Program
             }
             var days = View("PART_MonthView");
             Require(days.IsVisible && days.ActualWidth >= 280 && days.Children.Count == 49, "Calendar layout");
+            foreach (double scale in new[] { 1.25, 1.5 })
+                CheckCalendarScale(calendar, scale);
             await Click("PART_NextButton");
             Require(calendar.DisplayDate.Month == 1 && calendar.DisplayDate.Year == 2027, "Next month");
             await Click("PART_PreviousButton");
@@ -190,6 +197,40 @@ internal static class Program
         Console.WriteLine("OK: date placeholders, selected text and calendar in both themes.");
     }
 
+    private static void CheckCalendarScale(Calendar source, double scale)
+    {
+        // Render a detached copy at target DPI without changing the Windows runner settings.
+        var calendar = new Calendar
+        {
+            Style = source.Style, Language = source.Language, FirstDayOfWeek = source.FirstDayOfWeek,
+            DisplayDate = source.DisplayDate, SelectedDate = source.SelectedDate,
+            UseLayoutRounding = true
+        };
+        VisualTreeHelper.SetRootDpi(calendar, new DpiScale(scale, scale));
+        calendar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        calendar.Arrange(new Rect(calendar.DesiredSize));
+        calendar.UpdateLayout();
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            (int)Math.Ceiling(calendar.ActualWidth * scale), (int)Math.Ceiling(calendar.ActualHeight * scale),
+            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(calendar);
+        var panel = (Control)calendar.Template.FindName("PART_CalendarItem", calendar);
+        var days = (Grid)panel.Template.FindName("PART_MonthView", panel);
+        var cells = days.Children.OfType<System.Windows.Controls.Primitives.CalendarDayButton>().ToArray();
+        Require(cells.Length == 42 && cells.All(c => c.ActualWidth >= 38 && c.ActualHeight >= 38),
+            "Calendar day sizes");
+        var bounds = cells.Select(c => new Rect(c.TranslatePoint(new Point(), calendar), c.RenderSize)).ToArray();
+        Require(bounds.All(b => b.Left >= 0 && b.Top >= 0 && b.Right <= calendar.ActualWidth &&
+            b.Bottom <= calendar.ActualHeight), "Calendar cells inside popup");
+        var header = (Button)panel.Template.FindName("PART_HeaderButton", panel);
+        var label = new TextBlock { Text = header.Content.ToString(), FontFamily = header.FontFamily,
+            FontSize = header.FontSize, FontWeight = header.FontWeight };
+        label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Require(label.DesiredSize.Width <= header.ActualWidth - header.Padding.Left - header.Padding.Right,
+            "Calendar month title fits");
+        Console.WriteLine($"OK: calendar at {scale * 100}% ({bitmap.PixelWidth}x{bitmap.PixelHeight}).");
+    }
+
     private static async Task CheckReport(MainWindow window, MainViewModel vm)
     {
         var summary = vm.Summary;
@@ -211,6 +252,12 @@ internal static class Program
         summary.ToDate = day.AddDays(-1);
         Require(summary.InvalidPeriod && !summary.CanExport, "Reversed period");
         await Layout(window);
+        Rect Bounds(string name)
+        {
+            var control = (FrameworkElement)window.FindName(name);
+            return new Rect(control.TranslatePoint(new Point(), window), control.RenderSize);
+        }
+        Require(!Bounds("ExportButton").IntersectsWith(Bounds("Notice")), "Notice leaves export accessible");
         Require(vm.Message.Contains("Дата начала") && journal.TranslatePoint(new Point(), window).Y == top,
             "Period warning without layout shift");
         Require(Field("ReportTotal") == "—" && Field("ReportRows") == "—", "Invalid period placeholders");
@@ -367,6 +414,31 @@ internal static class Program
             await Layout(window);
             Require(vm.Selected?.Number == "T-2" && vm.Total == "2,5 ч" && vm.Rows.Count() == 1 &&
                 vm.Message == "" && vm.Editable && Top() == top, "Ignore stale journal and stale failure");
+            var abandoned = new TaskCompletionSource<IReadOnlyList<Work>>();
+            service.PendingJournal = abandoned.Task;
+            vm.HighlightedOrder = vm.Items.Single(o => o.Number == "1");
+            vm.NavigateCommand.Execute("overview");
+            abandoned.SetException(new IOException("late error"));
+            await Layout(window);
+            Require(vm.Overview && vm.Message == "", "No journal warning on overview");
+            vm.NavigateCommand.Execute("workspace");
+            Require(!vm.Editable && vm.EmptyHint.Contains("недоступен"), "Failed journal remains read-only");
+            service.PendingJournal = null;
+
+            // Simulate another client changing completed hours while this order was hidden.
+            int index = Array.FindIndex(data, r => r.Order.Number == "T-2");
+            var previous = data[index];
+            var line = previous.Rows.Single();
+            var updated = line with { Work = line.Work with { Hours = 4m } };
+            data[index] = new OrderReport(previous.Order, [updated], 4m);
+            vm.Summary.SelectOnly("1");
+            vm.HighlightedOrder = vm.Items.Single(o => o.Number == "T-2");
+            await Layout(window);
+            Require(vm.Total == "4 ч" && vm.Overall == "92 ч" && vm.Dashboard.Hours == "92 ч" &&
+                vm.Summary.TotalHours == 88m && vm.Summary.SelectedCount == 1, "Refresh totals, retain selection");
+            vm.Summary.SelectAllCommand.Execute(null);
+            Require(vm.Summary.TotalHours == 92m, "Report includes external change");
+            Console.WriteLine("OK: repeated alerts, export access, late errors and synchronized totals.");
             vm.Busy = true;
             await Layout(window);
             Require(Top() == top, "Progress indicator must not shift layout");

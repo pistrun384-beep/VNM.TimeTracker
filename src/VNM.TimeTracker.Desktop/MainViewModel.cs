@@ -45,6 +45,8 @@ public partial class MainViewModel : ObservableObject
     private bool journalReady;
     private bool journalLoading;
     private long journalVersion;
+    private long viewVersion;
+    private IReadOnlyList<OrderReport> currentReport = [];
     private readonly Dictionary<int, (string Name, string Department)> reportedEmployees = new();
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
@@ -79,7 +81,17 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private int stateIndex = (int)WorkState.Completed;
     [ObservableProperty] private DateTime? started = DateTime.Today;
     [ObservableProperty] private DateTime? finished = DateTime.Today;
-    [ObservableProperty] private string message = "";
+    private string message = "";
+    public string Message
+    {
+        get => message;
+        set
+        {
+            if (value.Length == 0) SuccessNotice = false;
+            // Repeating the same validation message starts a new display interval.
+            if (!SetProperty(ref message, value) && value.Length != 0) OnPropertyChanged();
+        }
+    }
     [ObservableProperty] private bool ready;
     [ObservableProperty] private bool confirming;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Available))] private bool busy;
@@ -202,14 +214,17 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnRoleIndexChanged(int value)
     {
+        viewVersion++;
         OnPropertyChanged(nameof(WorkspaceLabel));
         UpdateScreen();
     }
 
-    partial void OnMessageChanged(string value)
+    partial void OnOverviewChanged(bool value)
     {
-        if (value.Length == 0) SuccessNotice = false;
+        viewVersion++;
+        if (Ready) Message = "";
     }
+
     partial void OnStateIndexChanged(int value) => OnPropertyChanged(nameof(NeedsEnd));
     partial void OnSelectedChanging(Order? oldValue, Order? newValue)
     {
@@ -228,20 +243,56 @@ public partial class MainViewModel : ObservableObject
         if (value != null && Ready) _ = LoadJournalAsync(value, version);
     }
 
+    private void ApplyReport(IReadOnlyList<OrderReport> report)
+    {
+        currentReport = report;
+        reportedEmployees.Clear();
+        foreach (var order in report)
+            foreach (var row in order.Rows)
+                reportedEmployees.TryAdd(row.Work.EmployeeId, (row.EmployeeName, row.DepartmentName));
+        Dashboard = new DashboardSnapshot(report);
+        Summary.Load(report);
+        OnPropertyChanged(nameof(Overall));
+    }
+
+    private static bool MatchesJournal(IReadOnlyList<OrderReport> report, string number,
+        IReadOnlyList<Work> rows)
+    {
+        var entry = report.FirstOrDefault(r => r.Order.Number == number);
+        return entry != null && entry.Rows.Select(r => r.Work)
+            .SequenceEqual(rows.Where(w => w.State == WorkState.Completed));
+    }
+
     private async Task LoadJournalAsync(Order order, long version)
     {
+        long view = viewVersion;
         // Only the journal is pending. Navigation stays active even on slow connections.
         try
         {
             var rows = await works.ListAsync(order.Number);
             if (version != journalVersion) return;
+            // Compare unfiltered rows so report filters never affect the dashboard.
+            if (!MatchesJournal(currentReport, order.Number, rows))
+            {
+                var report = await reports.BuildAsync(Items.Select(o => o.Number).ToArray());
+                if (version != journalVersion) return;
+                if (!MatchesJournal(report, order.Number, rows))
+                {
+                    rows = await works.ListAsync(order.Number);
+                    if (version != journalVersion) return;
+                    if (!MatchesJournal(report, order.Number, rows))
+                        throw new InvalidOperationException("Journal changed during refresh.");
+                }
+                ApplyReport(report);
+            }
             journal = rows;
             journalReady = true;
         }
         catch (Exception)
         {
             if (version != journalVersion) return;
-            Message = "Не удалось загрузить журнал. Нажмите «Обновить».";
+            if (view == viewVersion && InWorkspace && !Economist)
+                Message = "Не удалось загрузить журнал. Нажмите «Обновить».";
         }
 
         journalLoading = false;
@@ -307,6 +358,12 @@ public partial class MainViewModel : ObservableObject
             var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
             failure = "Не удалось загрузить журнал. Нажмите «Обновить».";
             journal = current == null ? [] : await works.ListAsync(current.Number);
+            if (current != null && !MatchesJournal(report, current.Number, journal))
+            {
+                report = await reports.BuildAsync(list.Select(o => o.Number).ToArray());
+                if (!MatchesJournal(report, current.Number, journal))
+                    throw new InvalidOperationException("Journal changed during refresh.");
+            }
             journalReady = current != null;
 
             // Changing ItemsSource can clear two-way ComboBox selections synchronously.
@@ -319,12 +376,7 @@ public partial class MainViewModel : ObservableObject
             retryNumber = null;
             if (saved && HighlightedOrder == null) ClearFilters();
             failure = reportError;
-            reportedEmployees.Clear();
-            foreach (var order in report)
-                foreach (var row in order.Rows)
-                    reportedEmployees.TryAdd(row.Work.EmployeeId, (row.EmployeeName, row.DepartmentName));
-            Dashboard = new DashboardSnapshot(report);
-            Summary.Load(report);
+            ApplyReport(report);
             Ready = true;
             UpdateScreen();
             SyncLabel = $"Обновлено в {DateTime.Now:HH:mm:ss}";
@@ -340,6 +392,7 @@ public partial class MainViewModel : ObservableObject
             RememberDraft(Selected);
             journalReady = false;
             journal = [];
+            currentReport = [];
             reportedEmployees.Clear();
             Dashboard = new DashboardSnapshot([]);
             Summary.Invalidate();
