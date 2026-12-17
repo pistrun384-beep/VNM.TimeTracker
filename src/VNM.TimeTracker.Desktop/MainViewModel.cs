@@ -6,8 +6,18 @@ using VNM.TimeTracker.Domain;
 
 namespace VNM.TimeTracker.Desktop;
 
-public partial class MainViewModel(IOrderService orders, IWorkService works) : ObservableObject
+public partial class MainViewModel : ObservableObject
 {
+    private readonly IOrderService orders;
+    private readonly IWorkService works;
+
+    public MainViewModel(IOrderService orders, IWorkService works)
+    {
+        this.orders = orders;
+        this.works = works;
+        Summary.SelectionChanged += UpdateJournal;
+    }
+
     private Work[] all = [];
     public string[] Roles { get; } = ["Руководитель", "Инженер", "Экономист"];
     public string[] States { get; } = ["В работе", "Приостановлена", "Завершена", "Отменена"];
@@ -31,6 +41,11 @@ public partial class MainViewModel(IOrderService orders, IWorkService works) : O
     public bool Manager => RoleIndex == 0;
     public bool Engineer => RoleIndex == 1;
     public bool Economist => RoleIndex == 2;
+    public bool ShowSingleOrder => !Economist;
+    public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
+    public string EmptyHint => Economist && Summary.SelectedCount == 0
+        ? "Выберите заказы для отчёта" : "Нет работ для отображения";
+    public ReportSelection Summary { get; } = new();
     public bool Editable => Ready && Selected is { IsCompleted: false };
     public bool NeedsEnd => StateIndex is (int)WorkState.Completed or (int)WorkState.Cancelled;
     public string Heading => RoleIndex switch
@@ -45,11 +60,13 @@ public partial class MainViewModel(IOrderService orders, IWorkService works) : O
     public string Overall => Format(Items.Sum(o => Report.Total(all, o.Number)));
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
-    public IEnumerable<object> Rows => all
-        .Where(w => w.OrderNumber == Selected?.Number && (!Economist || w.State == WorkState.Completed))
+    public IEnumerable<object> Rows => (Economist
+        ? Summary.CompletedWorks
+        : all.Where(w => w.OrderNumber == Selected?.Number))
         .Select(w => new
         {
-            w.Name, State = States[(int)w.State], Time = Format(w.Hours),
+            Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
+            State = States[(int)w.State], Time = Format(w.Hours),
             Start = w.Started.ToString("dd.MM.yyyy"), End = w.Finished?.ToString("dd.MM.yyyy") ?? "—"
         });
 
@@ -60,11 +77,19 @@ public partial class MainViewModel(IOrderService orders, IWorkService works) : O
         OnPropertyChanged(nameof(Manager));
         OnPropertyChanged(nameof(Engineer));
         OnPropertyChanged(nameof(Economist));
+        OnPropertyChanged(nameof(ShowSingleOrder));
+        OnPropertyChanged(nameof(JournalTitle));
         OnPropertyChanged(nameof(Heading));
         OnPropertyChanged(nameof(Editable));
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(Total));
         OnPropertyChanged(nameof(Overall));
+        UpdateJournal();
+    }
+
+    private void UpdateJournal()
+    {
+        OnPropertyChanged(nameof(EmptyHint));
         OnPropertyChanged(nameof(Rows));
     }
 
@@ -99,6 +124,7 @@ public partial class MainViewModel(IOrderService orders, IWorkService works) : O
             foreach (var order in list)
                 rows.AddRange(await works.ListAsync(order.Number));
             all = rows.ToArray();
+            Summary.Load(list, all);
             Items = list;
             Selected = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
             Ready = true;
@@ -109,6 +135,7 @@ public partial class MainViewModel(IOrderService orders, IWorkService works) : O
         {
             Ready = false;
             all = [];
+            Summary.Load([], []);
             Items = [];
             Selected = null;
             UpdateScreen();

@@ -85,7 +85,61 @@
      <Button DockPanel.Dock="Right" Background="#284663" Content="Обновить" Command="{Binding RefreshCommand}"/>
      <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding Heading}"/>
     </DockPanel>
-    <Border Style="{StaticResource Card}">
+    <Border Style="{StaticResource Card}" Visibility="{Binding Economist, Converter={StaticResource Visible}}">
+     <StackPanel DataContext="{Binding Summary}">
+      <DockPanel Margin="0,0,0,14">
+       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button Content="Выбрать все" Command="{Binding SelectAllCommand}"/>
+        <Button Content="Снять выбор" Background="#42566D" Margin="8,0,0,0" Command="{Binding ClearSelectionCommand}"/>
+       </StackPanel>
+       <StackPanel DockPanel.Dock="Left" MinWidth="210">
+        <TextBlock Style="{StaticResource Label}" Text="Итого по выбранным"/>
+        <TextBlock FontWeight="SemiBold" Foreground="#086B71" FontSize="26"
+                   Text="{Binding TotalHours, StringFormat='{}{0:0.##} ч'}"/>
+       </StackPanel>
+       <StackPanel Margin="24,0,0,0">
+        <TextBlock Style="{StaticResource Label}" Text="Выбрано заказов"/>
+        <TextBlock FontSize="26" FontWeight="SemiBold">
+         <Run Text="{Binding SelectedCount, Mode=OneWay}"/>
+         <Run Foreground="#52677D" FontSize="16" Text="{Binding Choices.Length, Mode=OneWay, StringFormat='из {0}'}"/>
+        </TextBlock>
+       </StackPanel>
+      </DockPanel>
+      <Grid Background="#EDF3F7" Height="36">
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition/><ColumnDefinition Width="140"/><ColumnDefinition Width="130"/><ColumnDefinition Width="160"/>
+       </Grid.ColumnDefinitions>
+       <TextBlock Margin="12,0" VerticalAlignment="Center" Text="Заказ"/>
+       <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Статус"/>
+       <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="Завершено работ"/>
+       <TextBlock Grid.Column="3" Margin="0,0,16,0" HorizontalAlignment="Right" VerticalAlignment="Center" Text="Трудозатраты"/>
+      </Grid>
+      <ScrollViewer MaxHeight="215" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+       <ItemsControl ItemsSource="{Binding Choices}">
+        <ItemsControl.ItemTemplate>
+         <DataTemplate>
+          <Border BorderBrush="#E6EDF4" BorderThickness="0,0,0,1" Padding="0,11">
+           <Grid>
+            <Grid.ColumnDefinitions>
+             <ColumnDefinition/><ColumnDefinition Width="140"/><ColumnDefinition Width="130"/><ColumnDefinition Width="160"/>
+            </Grid.ColumnDefinitions>
+            <CheckBox Margin="12,0" VerticalContentAlignment="Center" IsChecked="{Binding IsIncluded, Mode=TwoWay}"
+                      AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Order.Designation}">
+             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" Margin="6,0" FontWeight="SemiBold"/>
+            </CheckBox>
+            <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="#52677D"/>
+            <TextBlock Grid.Column="2" Text="{Binding Completed.Length}"/>
+            <TextBlock Grid.Column="3" Text="{Binding Hours, StringFormat='{}{0:0.##} ч'}"
+                       FontWeight="SemiBold" Margin="0,0,16,0" HorizontalAlignment="Right"/>
+           </Grid>
+          </Border>
+         </DataTemplate>
+        </ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </ScrollViewer>
+     </StackPanel>
+    </Border>
+    <Border Style="{StaticResource Card}" Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
      <DockPanel>
       <StackPanel DockPanel.Dock="Right" Width="170" Margin="20,0,0,0">
        <TextBlock Style="{StaticResource Label}" Text="По всем заказам"/>
@@ -160,7 +214,7 @@
          </Button.Style>
         </Button>
        </StackPanel>
-       <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17">Работы по заказу</TextBlock>
+       <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" Text="{Binding JournalTitle}"/>
       </DockPanel>
       <DataGrid x:Name="Journal" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
                 HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E6EDF4"
@@ -173,7 +227,7 @@
         <DataGridTextColumn Header="Часы" Width="145" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
        </DataGrid.Columns>
       </DataGrid>
-      <TextBlock HorizontalAlignment="Center" Margin="0,22" Foreground="#52677D" Text="Нет работ для отображения">
+      <TextBlock HorizontalAlignment="Center" Margin="0,22" Foreground="#52677D" Text="{Binding EmptyHint}">
        <TextBlock.Style>
         <Style TargetType="TextBlock">
          <Setter Property="Visibility" Value="Collapsed"/>
