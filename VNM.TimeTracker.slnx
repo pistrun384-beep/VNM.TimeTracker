@@ -4,4 +4,5 @@
   <Project Path="src/VNM.TimeTracker.Infrastructure/VNM.TimeTracker.Infrastructure.csproj" />
   <Project Path="src/VNM.TimeTracker.Desktop/VNM.TimeTracker.Desktop.csproj" />
   <Project Path="tests/VNM.TimeTracker.Tests/VNM.TimeTracker.Tests.csproj" />
+  <Project Path="tools/Setup/Setup.csproj" />
 </Solution>
