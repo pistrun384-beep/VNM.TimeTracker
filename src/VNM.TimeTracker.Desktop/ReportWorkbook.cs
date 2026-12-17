@@ -15,8 +15,12 @@ public static class ReportWorkbook
     private const string Relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private const int MaxBodyRows = 1_048_576 - 4;
 
-    public static void Save(string path, IReadOnlyList<OrderReport> orders, string caption)
+    public static string FileName(bool isDemo) =>
+        $"{(isDemo ? "ДЕМО_" : "")}ВНМ_Трудозатраты_{DateTime.Now:yyyy-MM-dd_HH-mm}";
+
+    public static void Save(string path, IReadOnlyList<OrderReport> orders, string caption, bool isDemo)
     {
+        string prefix = isDemo ? "ДЕМО · учебные данные   /   " : "";
         if (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows)
             throw new InvalidDataException("Слишком много строк для Excel. Сократите период или число заказов.");
 
@@ -28,21 +32,21 @@ public static class ReportWorkbook
             using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
             {
                 WritePackage(zip);
-                WriteSheet(zip, 1, "ВНМ   /   Трудозатраты по заказам", caption,
-                    [18, 22, 42, 18, 16, 18],
+                WriteSheet(zip, 1, prefix + "ВНМ   /   Трудозатраты по заказам", caption,
+                    [26, 22, 42, 18, 16, 18],
                     ["№ заказа", "Обозначение", "Название", "Статус", "Работ", "Часы"],
                     orders.Select(o => new object?[] { o.Order.Number, o.Order.Designation, o.Order.Name,
                         o.Order.IsCompleted ? "Закрыт" : "Открыт", o.Rows.Count, o.TotalHours }),
-                    ["Итого", null, null, null, orders.Sum(o => o.Rows.Count), orders.Sum(o => o.TotalHours)]);
+                    ["Итого по выгрузке", null, null, null, orders.Sum(o => o.Rows.Count), orders.Sum(o => o.TotalHours)]);
 
-                WriteSheet(zip, 2, "ВНМ   /   Завершённые работы", caption,
-                    [18, 32, 46, 34, 27, 26, 17, 17, 16],
+                WriteSheet(zip, 2, prefix + "ВНМ   /   Завершённые работы", caption,
+                    [26, 32, 46, 34, 27, 26, 17, 17, 16],
                     ["№ заказа", "Заказ", "Работа", "Исполнитель", "Подразделение", "Тип работы",
                         "Начало", "Окончание", "Часы"],
                     orders.SelectMany(o => o.Rows.Select(r => new object?[] { o.Order.Number, o.Order.Name,
                         r.Work.Name, r.EmployeeName, r.DepartmentName, r.WorkTypeName, r.Work.Started,
                         r.Work.Finished, r.Work.Hours })),
-                    ["Итого", null, null, null, null, null, null, null, orders.Sum(o => o.TotalHours)]);
+                    ["Итого по выгрузке", null, null, null, null, null, null, null, orders.Sum(o => o.TotalHours)]);
             }
             File.Move(temp, path, overwrite: true);
         }

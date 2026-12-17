@@ -247,8 +247,20 @@
              </StackPanel>
              <StackPanel DockPanel.Dock="Left" MinWidth="210">
               <TextBlock Style="{StaticResource Label}" Text="Итого по выбранным"/>
-              <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Good}" FontSize="26"
-                         Text="{Binding TotalHours, StringFormat='{}{0:0.##} ч'}"/>
+              <TextBlock x:Name="ReportTotal" FontWeight="SemiBold" FontSize="26">
+               <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                 <Setter Property="Text" Value="{Binding TotalHours, StringFormat='{}{0:0.##} ч'}"/>
+                 <Setter Property="Foreground" Value="{DynamicResource Good}"/>
+                 <Style.Triggers>
+                  <DataTrigger Binding="{Binding InvalidPeriod}" Value="True">
+                   <Setter Property="Text" Value="—"/>
+                   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                  </DataTrigger>
+                 </Style.Triggers>
+                </Style>
+               </TextBlock.Style>
+              </TextBlock>
              </StackPanel>
              <StackPanel DockPanel.Dock="Left" Margin="18,0,28,0">
               <TextBlock Style="{StaticResource Label}" Text="Выбрано заказов"/>
@@ -259,7 +271,19 @@
              </StackPanel>
              <StackPanel>
               <TextBlock Style="{StaticResource Label}" Text="Работ в отчёте"/>
-              <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding RowCount}"/>
+              <TextBlock x:Name="ReportRows" FontSize="26" FontWeight="SemiBold">
+               <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                 <Setter Property="Text" Value="{Binding RowCount}"/>
+                 <Style.Triggers>
+                  <DataTrigger Binding="{Binding InvalidPeriod}" Value="True">
+                   <Setter Property="Text" Value="—"/>
+                   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                  </DataTrigger>
+                 </Style.Triggers>
+                </Style>
+               </TextBlock.Style>
+              </TextBlock>
              </StackPanel>
             </DockPanel>
             <Grid Background="{DynamicResource Soft}" Height="40">
@@ -285,9 +309,32 @@
                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" Margin="6,0" FontWeight="SemiBold"/>
                   </CheckBox>
                   <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="{DynamicResource Muted}"/>
-                  <TextBlock Grid.Column="2" Text="{Binding Completed.Count}"/>
-                  <TextBlock Grid.Column="3" Text="{Binding Hours, StringFormat='{}{0:0.##} ч'}"
-                             FontWeight="SemiBold" Margin="0,0,16,0" HorizontalAlignment="Right"/>
+                  <TextBlock Grid.Column="2">
+                   <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                     <Setter Property="Text" Value="{Binding Completed.Count}"/>
+                     <Style.Triggers>
+                      <DataTrigger Binding="{Binding DataContext.InvalidPeriod, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                       <Setter Property="Text" Value="—"/>
+                       <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                      </DataTrigger>
+                     </Style.Triggers>
+                    </Style>
+                   </TextBlock.Style>
+                  </TextBlock>
+                  <TextBlock Grid.Column="3" FontWeight="SemiBold" Margin="0,0,16,0" HorizontalAlignment="Right">
+                   <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                     <Setter Property="Text" Value="{Binding Hours, StringFormat='{}{0:0.##} ч'}"/>
+                     <Style.Triggers>
+                      <DataTrigger Binding="{Binding DataContext.InvalidPeriod, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                       <Setter Property="Text" Value="—"/>
+                       <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                      </DataTrigger>
+                     </Style.Triggers>
+                    </Style>
+                   </TextBlock.Style>
+                  </TextBlock>
                  </Grid>
                 </Border>
                </DataTemplate>

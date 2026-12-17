@@ -226,6 +226,8 @@ public partial class MainViewModel : ObservableObject
         SuccessNotice = false;
         Message = "Загрузка…";
         bool saved = false;
+        const string readError = "Не удалось прочитать данные. Проверьте подключение и нажмите «Обновить».";
+        string failure = save == null ? readError : "Не удалось подтвердить сохранение. Обновите список перед повтором.";
         try
         {
             if (save != null)
@@ -242,12 +244,16 @@ public partial class MainViewModel : ObservableObject
                     return false;
                 }
                 saved = true;
+                failure = readError;
             }
 
             var list = (await orders.ListAsync()).ToArray();
             var staff = (await employees.ListAsync()).Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
             var types = (await workTypes.ListAsync()).ToArray();
+            const string reportError = "Не удалось сформировать отчёт. Нажмите «Обновить».";
+            failure = reportError;
             var report = await reports.BuildAsync(list.Select(o => o.Number).ToArray());
+            failure = readError;
             var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
             var employeeId = Executor?.Id;
             var typeId = SelectedType?.Id;
@@ -261,6 +267,7 @@ public partial class MainViewModel : ObservableObject
             Selected = current;
             if (changedOrder) ResetWork();
             if (saved && HighlightedOrder == null) ClearFilters();
+            failure = reportError;
             Dashboard = new DashboardSnapshot(report);
             Summary.Load(report);
             Ready = true;
@@ -276,13 +283,11 @@ public partial class MainViewModel : ObservableObject
             Ready = false;
             journal = [];
             Dashboard = new DashboardSnapshot([]);
-            Summary.Load([]);
+            Summary.Invalidate();
             Items = [];
             Selected = null;
             UpdateScreen();
-            Message = saved
-                ? "Изменения сохранены. Не удалось обновить список. Нажмите «Обновить»."
-                : "Проверьте подключение и обновите список перед повтором.";
+            Message = saved ? $"Изменения сохранены. {failure}" : failure;
             return saved;
         }
         finally { Busy = false; }

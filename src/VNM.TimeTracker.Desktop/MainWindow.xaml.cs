@@ -12,6 +12,8 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
+    private readonly bool isDemo;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -19,6 +21,7 @@ public partial class MainWindow : Window
         MainViewModel model;
         if (Environment.GetEnvironmentVariable("VNM_CONNECTION") is null)
         {
+            isDemo = true;
             var demo = new DemoServices();
             model = new MainViewModel(demo, demo, demo, demo, demo);
         }
@@ -46,13 +49,13 @@ public partial class MainWindow : Window
 
     private async void ExportReport(object sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainViewModel { Economist: true, Busy: false } model ||
+        if (DataContext is not MainViewModel { Economist: true, Busy: false, Ready: true } model ||
             !model.Summary.CanExport) return;
 
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить отчёт по трудозатратам",
-            FileName = $"ВНМ_Трудозатраты_{DateTime.Now:yyyy-MM-dd_HH-mm}",
+            FileName = ReportWorkbook.FileName(isDemo),
             Filter = "Книга Excel (*.xlsx)|*.xlsx",
             DefaultExt = ".xlsx",
             AddExtension = true,
@@ -73,7 +76,7 @@ public partial class MainWindow : Window
         model.Busy = true;
         try
         {
-            await Task.Run(() => ReportWorkbook.Save(path, orders, caption));
+            await Task.Run(() => ReportWorkbook.Save(path, orders, caption, isDemo));
             model.SuccessNotice = true;
             model.Message = $"Отчёт сохранён в {path}";
         }
