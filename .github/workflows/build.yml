@@ -28,6 +28,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet run --project tools/Setup -- --test
+      - name: Write orders and verify persistence in a second process
+        run: |
+          dotnet run --project tools/Setup -- --test
+          dotnet run --no-build --project tools/Setup -- --verify
         env:
           VNM_CONNECTION: Host=localhost;Database=vnm_ci;Username=postgres;Password=local_ci_only

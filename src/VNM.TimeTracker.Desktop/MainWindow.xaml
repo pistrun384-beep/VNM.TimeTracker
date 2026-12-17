@@ -77,7 +77,7 @@
     </TextBlock>
    </DockPanel>
   </Border>
-  <TextBlock DockPanel.Dock="Bottom" Margin="30,0,30,12" Foreground="#52677D"
+  <TextBlock x:Name="StorageMode" DockPanel.Dock="Bottom" Margin="30,0,30,12" Foreground="#52677D"
              Text="Демо-режим   ·   После выхода изменения будут потеряны"/>
   <ScrollViewer VerticalScrollBarVisibility="Auto">
    <StackPanel Margin="30,20,30,0">

@@ -49,10 +49,24 @@ if (args is ["--local"])
     }
     if (owner == null) await Sql("CREATE DATABASE vnm_timetracker OWNER vnm_user ENCODING 'UTF8' TEMPLATE template0");
 }
-else if (args is not ["--test"]) throw new ArgumentException("Use --local or --test");
+else if (args is not ["--test"] and not ["--verify"]) throw new ArgumentException("Use --local, --test or --verify");
 
-if (args[0] == "--test" && new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("VNM_CONNECTION")!).Database != "vnm_ci")
+if (args[0] != "--local" && new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("VNM_CONNECTION")!).Database != "vnm_ci")
     throw new InvalidOperationException("Tests require vnm_ci.");
+if (args[0] == "--verify")
+{
+    var reader = new PostgresServices();
+    var orders = await reader.ListAsync();
+    var works = await reader.ListAsync("1");
+    var saved = await reader.BuildAsync(["1", "2"]);
+    if (!orders.Any(o => o.Number == "1" && o.IsCompleted) || works.Count != 4 ||
+        saved.Count != 2 || saved[0].Rows.Count != 3 || saved[0].TotalHours != 88m ||
+        saved[1].TotalHours != 0m || saved[0].Rows.Any(r => string.IsNullOrWhiteSpace(r.EmployeeName)))
+        throw new InvalidOperationException("Persistence check failed.");
+    Console.WriteLine("OK: new process read closed order 1, three completed works, 88 hours.");
+    return;
+}
+
 await using (var db = ProductionContext.FromEnvironment())
 {
     await db.Database.MigrateAsync();
