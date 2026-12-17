@@ -378,6 +378,8 @@
           </Border>
           <Border Style="{StaticResource Card}" Visibility="{Binding Engineer, Converter={StaticResource Visible}}" IsEnabled="{Binding Editable}">
            <StackPanel>
+            <TextBlock Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10"
+                       Text="У каждого заказа свой черновик. Он хранится до закрытия окна."/>
             <UniformGrid Rows="1" Margin="0,0,0,10">
              <StackPanel Margin="0,0,10,0">
               <TextBlock Style="{StaticResource Label}" Text="Исполнитель"/>

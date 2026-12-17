@@ -27,16 +27,26 @@ public partial class MainViewModel : ObservableObject
     }
 
     private IReadOnlyList<Work> journal = [];
+    private bool journalReady;
+    private readonly Dictionary<int, (string Name, string Department)> reportedEmployees = new();
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
     [ObservableProperty] private Employee? executor;
     [ObservableProperty] private WorkType? selectedType;
 
     public string DirectoryHint => Engineers.Length == 0 ? "Нет активных инженеров. Обновите справочник."
-        : Types.Length == 0 ? "Нет типов работ. Обновите справочник." : "";
+        : Types.Length == 0 ? "Нет типов работ. Обновите справочник."
+        : Executor == null ? "Выберите исполнителя."
+        : SelectedType == null ? "Выберите тип работы." : "";
     public bool CanAdd => Editable && Executor != null && SelectedType != null;
-    partial void OnExecutorChanged(Employee? value) => OnPropertyChanged(nameof(CanAdd));
-    partial void OnSelectedTypeChanged(WorkType? value) => OnPropertyChanged(nameof(CanAdd));
+    partial void OnExecutorChanged(Employee? value) => UpdateAssignment();
+    partial void OnSelectedTypeChanged(WorkType? value) => UpdateAssignment();
+
+    private void UpdateAssignment()
+    {
+        OnPropertyChanged(nameof(CanAdd));
+        OnPropertyChanged(nameof(DirectoryHint));
+    }
 
     public string[] Roles { get; } = ["Руководитель", "Инженер", "Экономист"];
     public string[] States { get; } = ["В работе", "Приостановлена", "Завершена", "Отменена"];
@@ -103,7 +113,9 @@ public partial class MainViewModel : ObservableObject
     public bool Economist => RoleIndex == 2;
     public bool ShowSingleOrder => !Economist;
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
-    public string EmptyHint => Economist ? Summary switch
+    public string EmptyHint => !Ready ? "Данные недоступны. Нажмите «Обновить»." :
+        !Economist && Selected != null && !journalReady ? "Журнал недоступен. Нажмите «Обновить»." :
+        Economist ? Summary switch
     {
         { InvalidPeriod: true } => "Проверьте даты отчёта",
         { SelectedCount: 0 } => "Выберите заказы для отчёта",
@@ -111,7 +123,7 @@ public partial class MainViewModel : ObservableObject
         _ => "В выбранных заказах ещё нет завершённых работ"
     } : "Нет работ для отображения";
     public ReportSelection Summary { get; } = new();
-    public bool Editable => Ready && Selected is { IsCompleted: false };
+    public bool Editable => Ready && journalReady && Selected is { IsCompleted: false };
     public bool NeedsEnd => StateIndex is (int)WorkState.Completed or (int)WorkState.Cancelled;
     public string Heading => RoleIndex switch
     {
@@ -121,7 +133,7 @@ public partial class MainViewModel : ObservableObject
     {
         null => "Нет заказа", { IsCompleted: true } => "Закрыт", _ => "Открыт"
     };
-    public string Total => Selected is null ? "—" : Format(Summary.Choices.FirstOrDefault(c => c.Order.Number == Selected.Number)?.AllHours ?? 0m);
+    public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal, Selected.Number));
     public string Overall => Dashboard.Hours;
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
@@ -131,8 +143,9 @@ public partial class MainViewModel : ObservableObject
         {
             var employee = Engineers.FirstOrDefault(e => e.Id == w.EmployeeId);
             var type = Types.FirstOrDefault(t => t.Id == w.WorkTypeId);
-            return DisplayRow(w, employee?.FullName ?? $"Сотрудник № {w.EmployeeId}",
-                employee?.DepartmentName ?? "—", type?.Name ?? $"Тип № {w.WorkTypeId}");
+            reportedEmployees.TryGetValue(w.EmployeeId, out var historical);
+            return DisplayRow(w, employee?.FullName ?? historical.Name ?? $"Сотрудник № {w.EmployeeId}",
+                employee?.DepartmentName ?? historical.Department ?? "—", type?.Name ?? $"Тип № {w.WorkTypeId}");
         });
 
     private object DisplayRow(Work w, string employee, string department, string type) => new
@@ -154,8 +167,7 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(JournalTitle));
         OnPropertyChanged(nameof(Heading));
         OnPropertyChanged(nameof(Editable));
-        OnPropertyChanged(nameof(CanAdd));
-        OnPropertyChanged(nameof(DirectoryHint));
+        UpdateAssignment();
         OnPropertyChanged(nameof(HighlightedOrder));
         OnPropertyChanged(nameof(CurrentOrder));
         OnPropertyChanged(nameof(Status));
@@ -181,10 +193,16 @@ public partial class MainViewModel : ObservableObject
         if (value.Length == 0) SuccessNotice = false;
     }
     partial void OnStateIndexChanged(int value) => OnPropertyChanged(nameof(NeedsEnd));
+    partial void OnSelectedChanging(Order? oldValue, Order? newValue)
+    {
+        if (!Busy) RememberDraft(oldValue);
+    }
+
     partial void OnSelectedChanged(Order? value)
     {
         if (Busy) return;
-        ResetWork();
+        OpenEditor(value);
+        journalReady = false;
         journal = [];
         UpdateScreen();
         if (value != null && Ready) _ = LoadJournalAsync(value);
@@ -196,7 +214,11 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var rows = await works.ListAsync(order.Number);
-            if (Selected == order) journal = rows;
+            if (Selected == order)
+            {
+                journal = rows;
+                journalReady = true;
+            }
         }
         catch (Exception)
         {
@@ -204,8 +226,11 @@ public partial class MainViewModel : ObservableObject
         }
         finally
         {
-            Busy = false;
+            OnPropertyChanged(nameof(Editable));
+            OnPropertyChanged(nameof(CanAdd));
+            OnPropertyChanged(nameof(Total));
             UpdateJournal();
+            Busy = false;
         }
     }
 
@@ -217,7 +242,7 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task RefreshAsync() => RunAsync(Selected?.Number);
+    private Task RefreshAsync() => RunAsync(Selected?.Number ?? retryNumber);
 
     private async Task<bool> RunAsync(string? number, Func<Task>? save = null, string success = "")
     {
@@ -226,24 +251,28 @@ public partial class MainViewModel : ObservableObject
         SuccessNotice = false;
         Message = "Загрузка…";
         bool saved = false;
+        string? rejection = null;
         const string readError = "Не удалось прочитать данные. Проверьте подключение и нажмите «Обновить».";
         string failure = save == null ? readError : "Не удалось подтвердить сохранение. Обновите список перед повтором.";
         try
         {
             if (save != null)
             {
-                try { await save(); }
+                try
+                {
+                    await save();
+                    saved = true;
+                }
                 catch (ArgumentException)
                 {
-                    Message = "Проверьте поля формы, исполнителя и тип работы.";
-                    return false;
+                    rejection = "Проверьте поля формы, исполнителя и тип работы.";
                 }
                 catch (InvalidOperationException)
                 {
-                    Message = "Операция недоступна. Проверьте номер и статус заказа, обновите список.";
-                    return false;
+                    rejection = "Операция отклонена. Проверьте номер и статус заказа.";
                 }
-                saved = true;
+                // Reload the authoritative status after a conflict. Never replay a write.
+                if (!saved) number = Selected?.Number;
                 failure = readError;
             }
 
@@ -255,39 +284,50 @@ public partial class MainViewModel : ObservableObject
             var report = await reports.BuildAsync(list.Select(o => o.Number).ToArray());
             failure = readError;
             var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
-            var employeeId = Executor?.Id;
-            var typeId = SelectedType?.Id;
-            bool changedOrder = current?.Number != Selected?.Number;
+            failure = "Не удалось загрузить журнал. Нажмите «Обновить».";
             journal = current == null ? [] : await works.ListAsync(current.Number);
+            journalReady = current != null;
+
+            // Changing ItemsSource can clear two-way ComboBox selections synchronously.
+            RememberDraft(Selected);
             Engineers = staff;
             Types = types;
-            Executor = staff.FirstOrDefault(e => e.Id == employeeId) ?? (staff.Length == 1 ? staff[0] : null);
-            SelectedType = types.FirstOrDefault(t => t.Id == typeId) ?? (types.Length == 1 ? types[0] : null);
             Items = list;
             Selected = current;
-            if (changedOrder) ResetWork();
+            OpenEditor(current);
+            retryNumber = null;
             if (saved && HighlightedOrder == null) ClearFilters();
             failure = reportError;
+            reportedEmployees.Clear();
+            foreach (var order in report)
+                foreach (var row in order.Rows)
+                    reportedEmployees.TryAdd(row.Work.EmployeeId, (row.EmployeeName, row.DepartmentName));
             Dashboard = new DashboardSnapshot(report);
             Summary.Load(report);
             Ready = true;
             UpdateScreen();
             SyncLabel = $"Обновлено в {DateTime.Now:HH:mm:ss}";
             SuccessNotice = saved;
-            Message = success;
-            return true;
+            Message = rejection ?? success;
+            return rejection == null;
         }
         catch (Exception)
         {
             SyncLabel = "Данные недоступны";
             Ready = false;
+            retryNumber = saved ? number : Selected?.Number ?? retryNumber;
+            RememberDraft(Selected);
+            journalReady = false;
             journal = [];
+            reportedEmployees.Clear();
             Dashboard = new DashboardSnapshot([]);
             Summary.Invalidate();
             Items = [];
             Selected = null;
+            OpenEditor(null);
             UpdateScreen();
-            Message = saved ? $"Изменения сохранены. {failure}" : failure;
+            Message = saved ? $"Изменения сохранены. {failure}" :
+                rejection != null ? $"{rejection} {failure}" : failure;
             return saved;
         }
         finally { Busy = false; }
@@ -361,7 +401,11 @@ public partial class MainViewModel : ObservableObject
         }
         var work = new Work(0, TaskName.Trim(), type.Id, time, order.Number, employee.Id, state,
             DateOnly.FromDateTime(start), NeedsEnd ? DateOnly.FromDateTime(Finished!.Value) : null);
-        if (await RunAsync(order.Number, () => works.AddAsync(work), "Работа добавлена."))
+        await RunAsync(order.Number, async () =>
+        {
+            await works.AddAsync(work);
+            // The write succeeded even if reloading the journal later fails.
             ResetWork();
+        }, "Работа добавлена.");
     }
 }

@@ -43,6 +43,14 @@ public partial class MainWindow : Window
             noticeTimer.Stop();
             if (model.SuccessNotice && model.Message.Length > 0) noticeTimer.Start();
         };
+        Closing += (_, args) =>
+        {
+            if (model.HasUnsavedInput)
+                args.Cancel = MessageBox.Show(this,
+                    "В форме заказа или журнале остались черновики. Закрыть окно без сохранения?",
+                    "Несохранённые данные", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                    MessageBoxResult.No) != MessageBoxResult.Yes;
+        };
         Closed += (_, _) => noticeTimer.Stop();
         Loaded += async (_, _) => await model.RefreshCommand.ExecuteAsync(null);
     }

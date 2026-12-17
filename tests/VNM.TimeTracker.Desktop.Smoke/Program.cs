@@ -54,8 +54,20 @@ internal static class Program
                 vm.TaskName = "Проверка чертежей";
                 vm.Started = vm.Finished = new DateTime(2026, 12, 12);
                 vm.Hours = "2,5";
+                var list = (ListBox)window.FindName("OrderList");
+                list.SelectedItem = vm.Items.Single(o => o.Number == "1");
+                await Layout(window);
+                Require(vm.Selected?.Number == "1" && vm.TaskName == "" && vm.Hours == "" &&
+                    vm.HasUnsavedInput, "Draft belongs to the second order");
+                vm.NavigateCommand.Execute("overview");
+                vm.InspectCommand.Execute(vm.Items.Single(o => o.Number == "T-2"));
+                await Layout(window);
+                Require(vm.TaskName == "Проверка чертежей" && vm.Hours == "2,5" &&
+                    vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
+                    vm.Started == new DateTime(2026, 12, 12), "Restore draft from overview");
                 await vm.AddCommand.ExecuteAsync(null);
                 await Layout(window);
+                Require(!vm.HasUnsavedInput, "Clear saved draft");
                 Require(vm.SuccessNotice && Text(window).Contains("Работа добавлена."), "Save notification");
                 vm.RoleIndex = 2;
                 await Layout(window);
@@ -120,6 +132,7 @@ internal static class Program
             ReportWorkbook.Save(path, summary.Snapshot(), summary.FilterLabel, true);
             CheckWorkbook(path, 2, 4, 90.5m, true, summary.FilterLabel);
             await CheckRecovery(summary.Snapshot(), path);
+            await CheckEditor(summary.Snapshot());
             CheckSearch(summary.Snapshot()[0]);
 
             summary.Query = vm.Executor!.FullName;
@@ -147,6 +160,14 @@ internal static class Program
     {
         public bool FailRead { get; set; }
         public bool FailReport { get; set; }
+        public bool FailJournal { get; set; }
+        public bool RejectAndClose { get; set; }
+        public int Writes { get; private set; }
+        public Employee[] Staff { get; set; } =
+        [
+            new(1, "Инженер А", "Инженер", "Отдел А", UserRole.Engineer, true),
+            new(4, "Инженер Б", "Инженер", "Отдел Б", UserRole.Engineer, true)
+        ];
 
         public Task<IReadOnlyList<Order>> ListAsync() => FailRead
             ? throw new IOException("private detail")
@@ -154,12 +175,26 @@ internal static class Program
         public Task<IReadOnlyList<OrderReport>> BuildAsync(IReadOnlyCollection<string> numbers) =>
             FailReport ? throw new InvalidOperationException("private detail")
                 : Task.FromResult<IReadOnlyList<OrderReport>>(data);
-        Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>([]);
-        Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() => Task.FromResult<IReadOnlyList<WorkType>>([]);
-        public Task<IReadOnlyList<Work>> ListAsync(string number) => Task.FromResult<IReadOnlyList<Work>>([]);
+        Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
+        Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
+            Task.FromResult<IReadOnlyList<WorkType>>([new(1, "КД"), new(2, "Архив")]);
+        public Task<IReadOnlyList<Work>> ListAsync(string number) => FailJournal
+            ? throw new IOException("private detail")
+            : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
+                .Rows.Select(r => r.Work).ToArray());
         public Task CreateAsync(Order order) => throw new NotSupportedException();
         public Task CompleteAsync(string number) => throw new NotSupportedException();
-        public Task AddAsync(Work work) => throw new NotSupportedException();
+        public Task AddAsync(Work work)
+        {
+            Writes++;
+            if (RejectAndClose)
+            {
+                int i = Array.FindIndex(data, r => r.Order.Number == work.OrderNumber);
+                data[i] = data[i] with { Order = data[i].Order with { IsCompleted = true } };
+                throw new InvalidOperationException("private detail");
+            }
+            return Task.CompletedTask;
+        }
     }
 
     private static async Task CheckRecovery(OrderReport[] data, string path)
@@ -192,6 +227,78 @@ internal static class Program
         await Refresh();
         Require(vm.Ready && s.Choices.Length == 2 && !s.CanExport && !vm.Rows.Any() &&
             s.SelectedCount == 0 && s.Snapshot().Length == 0, "Restore empty selection");
+    }
+
+    private static async Task CheckEditor(OrderReport[] data)
+    {
+        var service = new TestServices(data);
+        var vm = new MainViewModel(service, service, service, service, service) { RoleIndex = 1 };
+        Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
+        void Select(string number) => vm.HighlightedOrder = vm.Items.Single(o => o.Number == number);
+        var day = new DateTime(2026, 12, 12);
+        await Refresh();
+        Select("T-2");
+        vm.Executor = vm.Engineers.Last();
+        vm.SelectedType = vm.Types.Last();
+        vm.TaskName = "Сверка";
+        vm.Hours = "3,75";
+        vm.StateIndex = (int)WorkState.Paused;
+        vm.Started = day;
+        vm.Finished = null;
+        service.FailRead = true;
+        await Refresh();
+        await Refresh();
+        Require(!vm.Ready && vm.HasUnsavedInput && !vm.CanAdd, "Keep draft during outage");
+        service.FailRead = false;
+        await Refresh();
+        Require(vm.Selected?.Number == "T-2" && vm.TaskName == "Сверка" && vm.Hours == "3,75" &&
+            vm.Started == day && vm.Finished == null && vm.StateIndex == (int)WorkState.Paused &&
+            vm.Executor?.Id == 4 && vm.SelectedType?.Id == 2 && vm.CanAdd, "Recover editor after retries");
+
+        Select("1");
+        vm.TaskName = "Другой черновик";
+        service.FailJournal = true;
+        Select("T-2");
+        Require(!vm.CanAdd && !vm.Editable && vm.Total == "—" && vm.EmptyHint.Contains("недоступен"),
+            "Journal failure blocks editing");
+        await vm.AddCommand.ExecuteAsync(null);
+        vm.RoleIndex = 0;
+        vm.ConfirmCommand.Execute(null);
+        Require(!vm.Confirming && service.Writes == 0, "No writes on unreadable journal");
+        service.FailJournal = false;
+        await Refresh();
+        Require(vm.Selected?.Number == "T-2" && vm.Editable && vm.Total == "2,5 ч", "Restore manager selection");
+        vm.RoleIndex = 1;
+        Select("1");
+        Require(vm.TaskName == "Другой черновик" && vm.Hours == "", "Independent drafts");
+        vm.TaskName = "";
+        Select("T-2");
+        service.Staff = [service.Staff[0]];
+        await Refresh();
+        Require(vm.Executor == null && !vm.CanAdd && vm.TaskName == "Сверка" &&
+            vm.DirectoryHint.Contains("исполнителя"), "No substitution for inactive employee");
+        var row = vm.Rows.Single();
+        Require(Equals(row.GetType().GetProperty("EmployeeName")!.GetValue(row),
+            data.Single(r => r.Order.Number == "T-2").Rows.Single().EmployeeName),
+            "Historical employee name from report");
+
+        vm.Executor = vm.Engineers.Single();
+        service.FailRead = true;
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(!vm.Ready && service.Writes == 1 && vm.Message.Contains("сохранены"), "Saved before outage");
+        service.FailRead = false;
+        await Refresh();
+        Require(vm.Selected?.Number == "T-2" && !vm.HasUnsavedInput && vm.TaskName == "" &&
+            vm.Hours == "" && service.Writes == 1, "No duplicate draft or write after success");
+
+        vm.TaskName = "Конфликт";
+        vm.Hours = "1";
+        service.RejectAndClose = true;
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(vm.Selected is { Number: "T-2", IsCompleted: true } && !vm.CanAdd && !vm.SuccessNotice &&
+            vm.TaskName == "Конфликт" && service.Writes == 2 && !vm.Message.Contains("private detail"),
+            "Reload concurrent closure without retrying the write");
+        Console.WriteLine("OK: drafts, journal failure, inactive employee, saved write and concurrent closure.");
     }
 
     private static void CheckSearch(OrderReport source)
