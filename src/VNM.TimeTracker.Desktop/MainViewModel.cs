@@ -28,6 +28,8 @@ public partial class MainViewModel : ObservableObject
 
     private IReadOnlyList<Work> journal = [];
     private bool journalReady;
+    private bool journalLoading;
+    private long journalVersion;
     private readonly Dictionary<int, (string Name, string Department)> reportedEmployees = new();
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
@@ -114,6 +116,7 @@ public partial class MainViewModel : ObservableObject
     public bool ShowSingleOrder => !Economist;
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
     public string EmptyHint => !Ready ? "Данные недоступны. Нажмите «Обновить»." :
+        !Economist && journalLoading ? "Загрузка журнала…" :
         !Economist && Selected != null && !journalReady ? "Журнал недоступен. Нажмите «Обновить»." :
         Economist ? Summary switch
     {
@@ -202,36 +205,35 @@ public partial class MainViewModel : ObservableObject
     {
         if (Busy) return;
         OpenEditor(value);
+        long version = ++journalVersion;
         journalReady = false;
+        journalLoading = value != null && Ready;
         journal = [];
         UpdateScreen();
-        if (value != null && Ready) _ = LoadJournalAsync(value);
+        if (value != null && Ready) _ = LoadJournalAsync(value, version);
     }
 
-    private async Task LoadJournalAsync(Order order)
+    private async Task LoadJournalAsync(Order order, long version)
     {
-        Busy = true;
+        // Only the journal is pending. Navigation stays active even on slow connections.
         try
         {
             var rows = await works.ListAsync(order.Number);
-            if (Selected == order)
-            {
-                journal = rows;
-                journalReady = true;
-            }
+            if (version != journalVersion) return;
+            journal = rows;
+            journalReady = true;
         }
         catch (Exception)
         {
+            if (version != journalVersion) return;
             Message = "Не удалось загрузить журнал. Нажмите «Обновить».";
         }
-        finally
-        {
-            OnPropertyChanged(nameof(Editable));
-            OnPropertyChanged(nameof(CanAdd));
-            OnPropertyChanged(nameof(Total));
-            UpdateJournal();
-            Busy = false;
-        }
+
+        journalLoading = false;
+        OnPropertyChanged(nameof(Editable));
+        OnPropertyChanged(nameof(CanAdd));
+        OnPropertyChanged(nameof(Total));
+        UpdateJournal();
     }
 
     private void ResetWork()
@@ -248,6 +250,9 @@ public partial class MainViewModel : ObservableObject
     private async Task<bool> RunAsync(string? number, Func<Task>? save = null, string success = "")
     {
         if (Busy) return false;
+        // A full refresh or save supersedes any pending selection, even for the same order.
+        journalVersion++;
+        journalLoading = false;
         Busy = true;
         SuccessNotice = false;
         Message = "Загрузка…";

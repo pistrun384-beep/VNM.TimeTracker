@@ -166,6 +166,7 @@ internal static class Program
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
             await CheckSearch(window, summary.Snapshot()[0]);
+            await CheckNavigation(window, summary.Snapshot());
 
             summary.Query = vm.Executor!.FullName;
             summary.SelectOnly("T-2");
@@ -193,6 +194,7 @@ internal static class Program
         public bool FailRead { get; set; }
         public bool FailReport { get; set; }
         public bool FailJournal { get; set; }
+        public Task<IReadOnlyList<Work>>? PendingJournal { get; set; }
         public bool RejectAndClose { get; set; }
         public int Writes { get; private set; }
         public Employee[] Staff { get; set; } =
@@ -210,10 +212,10 @@ internal static class Program
         Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
         Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
             Task.FromResult<IReadOnlyList<WorkType>>([new(1, "КД"), new(2, "Архив")]);
-        public Task<IReadOnlyList<Work>> ListAsync(string number) => FailJournal
+        public Task<IReadOnlyList<Work>> ListAsync(string number) => PendingJournal ?? (FailJournal
             ? throw new IOException("private detail")
             : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
-                .Rows.Select(r => r.Work).ToArray());
+                .Rows.Select(r => r.Work).ToArray()));
         public Task CreateAsync(Order order) => throw new NotSupportedException();
         public Task CompleteAsync(string number) => throw new NotSupportedException();
         public Task AddAsync(Work work)
@@ -259,6 +261,53 @@ internal static class Program
         await Refresh();
         Require(vm.Ready && s.Choices.Length == 2 && !s.CanExport && !vm.Rows.Any() &&
             s.SelectedCount == 0 && s.Snapshot().Length == 0, "Restore empty selection");
+    }
+
+    private static async Task CheckNavigation(MainWindow window, OrderReport[] data)
+    {
+        var original = window.DataContext;
+        var service = new TestServices(data);
+        var vm = new MainViewModel(service, service, service, service, service);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.NavigateCommand.Execute("workspace");
+        var list = (ListBox)window.FindName("OrderList");
+        double Top() => list.TranslatePoint(new Point(), window).Y;
+        try
+        {
+            window.DataContext = vm;
+            await Layout(window);
+            double top = Top();
+            var slow = new TaskCompletionSource<IReadOnlyList<Work>>();
+            service.PendingJournal = slow.Task;
+            list.SelectedItem = vm.Items.Single(o => o.Number == "T-2");
+            await Layout(window);
+            Require(vm.Selected?.Number == "T-2" && !vm.Editable && list.IsEnabled && vm.Available &&
+                Top() == top, "Stable order list during delayed read");
+
+            var stale = new TaskCompletionSource<IReadOnlyList<Work>>();
+            service.PendingJournal = stale.Task;
+            list.SelectedItem = vm.Items.Single(o => o.Number == "1");
+            await Layout(window);
+            Require(vm.Selected?.Number == "1" && Top() == top, "Allow fast navigation");
+            service.PendingJournal = null;
+            list.SelectedItem = vm.Items.Single(o => o.Number == "T-2");
+            await Layout(window);
+            slow.SetResult([]);
+            stale.SetException(new IOException("old request"));
+            await Layout(window);
+            Require(vm.Selected?.Number == "T-2" && vm.Total == "2,5 ч" && vm.Rows.Count() == 1 &&
+                vm.Message == "" && vm.Editable && Top() == top, "Ignore stale journal and stale failure");
+            vm.Busy = true;
+            await Layout(window);
+            Require(Top() == top, "Progress indicator must not shift layout");
+            vm.Busy = false;
+            Console.WriteLine("OK: stable navigation and out-of-order journal responses.");
+        }
+        finally
+        {
+            window.DataContext = original;
+            await Layout(window);
+        }
     }
 
     private static async Task CheckEditor(OrderReport[] data)

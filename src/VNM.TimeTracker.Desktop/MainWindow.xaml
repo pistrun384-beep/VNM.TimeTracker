@@ -6,7 +6,8 @@
  Language="ru-RU" WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}"
  FontFamily="Segoe UI" FontSize="14" Foreground="{DynamicResource Ink}" UseLayoutRounding="True">
  <DockPanel>
-    <Border DockPanel.Dock="Top" Background="#0B2449" Padding="22,13">
+    <Grid DockPanel.Dock="Top">
+    <Border Background="#0B2449" Padding="22,13">
         <DockPanel>
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" Margin="0,0,6,0"
@@ -69,6 +70,9 @@
             </StackPanel>
         </DockPanel>
     </Border>
+    <ProgressBar VerticalAlignment="Bottom" IsHitTestVisible="False" Height="3" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource Bar}"
+                 Visibility="{Binding Busy, Converter={StaticResource Visible}}"/>
+    </Grid>
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" Padding="22,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}">
         <DockPanel>
             <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="12" Text="{Binding SyncLabel}"/>
@@ -76,8 +80,6 @@
                        Text="Демо-режим   ·   После выхода изменения будут потеряны"/>
         </DockPanel>
     </Border>
-    <ProgressBar DockPanel.Dock="Top" Height="3" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource Bar}"
-                 Visibility="{Binding Busy, Converter={StaticResource Visible}}"/>
     <Border DockPanel.Dock="Top" Padding="22,10" x:Name="Notice" IsVisibleChanged="Reveal"
             AutomationProperties.LiveSetting="Polite">
         <Border.Style>
@@ -104,8 +106,8 @@
         </DockPanel>
     </Border>
     <Grid IsEnabled="{Binding Available}">
-      <local:Overview Visibility="{Binding Overview, Converter={StaticResource Visible}}" IsVisibleChanged="Reveal"/>
-      <DockPanel Visibility="{Binding InWorkspace, Converter={StaticResource Visible}}" IsVisibleChanged="Reveal">
+      <local:Overview Visibility="{Binding Overview, Converter={StaticResource Visible}}"/>
+      <DockPanel Visibility="{Binding InWorkspace, Converter={StaticResource Visible}}">
         <Border DockPanel.Dock="Left" Width="248" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Background="{DynamicResource Surface}"
                 Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
          <DockPanel Margin="16,20,16,12">
