@@ -125,7 +125,7 @@ public class BusinessTests
         await using var db = ProductionContext.FromEnvironment();
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
             db.Set<Order>().Where(o => o.Number == number).ExecuteDeleteAsync());
-        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
+        Assert.Equal(PostgresErrorCodes.RestrictViolation, error.SqlState);
         Assert.Single(await service.ListAsync(number));
     }
 }
