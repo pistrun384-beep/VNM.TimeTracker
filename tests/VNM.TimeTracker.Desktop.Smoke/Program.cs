@@ -5,6 +5,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Application;
@@ -235,6 +237,16 @@ internal static class Program
         Console.WriteLine($"OK: calendar at {scale * 100}% ({bitmap.PixelWidth}x{bitmap.PixelHeight}).");
     }
 
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : FrameworkElement
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T element) yield return element;
+            foreach (var nested in Descendants<T>(child)) yield return nested;
+        }
+    }
+
     private static async Task CheckReportLayout(MainWindow window, MainViewModel vm, App app)
     {
         var summary = vm.Summary;
@@ -278,6 +290,24 @@ internal static class Program
         Require(!table.CanUserResizeColumns && table.Columns.All(c => !c.CanUserResize) &&
             table.EnableRowVirtualization, "Fixed separators and virtualized rows");
 
+        var bar = Descendants<ScrollBar>(scroll).First(b => b.TemplatedParent == scroll &&
+            b.Orientation == Orientation.Vertical);
+        Require(bar.Template.FindName("Rail", bar) != null, "Workspace scrollbar template");
+        var check = Descendants<CheckBox>(scroll).First(c => c.IsVisible);
+        var mark = (FrameworkElement)check.Template.FindName("Mark", check);
+        Require(check.IsChecked == true && mark.IsVisible, "Checked order");
+        check.Focus();
+        foreach (var keyEvent in new[] { Keyboard.KeyDownEvent, Keyboard.KeyUpEvent })
+            check.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(check)!,
+                Environment.TickCount, Key.Space) { RoutedEvent = keyEvent });
+        await Layout(window);
+        Require(summary.SelectedCount == 0 && !mark.IsVisible, "Space toggles order");
+        summary.SelectAllCommand.Execute(null);
+        controls[0].Focus();
+        scroll.ScrollToTop();
+        await Layout(window);
+        Require(mark.IsVisible && summary.SelectedCount == 1, "Restore checked order");
+        Console.WriteLine("OK: scrollbar template and Space toggling checkboxes.");
         var gif = new GifBitmapEncoder();
         void Capture()
         {
@@ -305,6 +335,11 @@ internal static class Program
                     if (size == "window") Capture();
                 }
                 Require(Text(table).Contains("17.12.2026 → 18.12.2026"), "Single line dates");
+                var period = Descendants<TextBlock>(table).First(t => t.Text == "17.12.2026 → 18.12.2026");
+                var probe = new TextBlock { Text = period.Text, FontSize = period.FontSize, FontFamily = period.FontFamily };
+                probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Require(period.TextWrapping == TextWrapping.NoWrap && period.ActualWidth + 1 >= probe.DesiredSize.Width,
+                    "Unclipped period");
                 summary.Query = "нет такой работы";
                 await Layout(window);
                 Require(summary.RowCount == 0 && Positions().SequenceEqual(stable), "Stable empty report");
