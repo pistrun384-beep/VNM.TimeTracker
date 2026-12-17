@@ -322,6 +322,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception error)
         {
+            DiagnosticsLog.Write("Journal", error);
             if (version != journalVersion) return;
             if (view == viewVersion && InWorkspace && !Economist)
                 Message = error is UnauthorizedAccessException ? Denied : "Не удалось загрузить журнал. Нажмите «Обновить».";
@@ -448,6 +449,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception error)
         {
+            DiagnosticsLog.Write(save == null ? "Refresh" : "SaveOrReload", error);
             if (epoch != roleVersion) return false;
             if (error is UnauthorizedAccessException) failure = Denied;
             SyncLabel = "Данные недоступны";

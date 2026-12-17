@@ -118,11 +118,13 @@ public partial class MainWindow : Window
         }
         catch (InvalidDataException ex)
         {
+            DiagnosticsLog.Write("Export", ex);
             if (model.RoleVersion != version) return;
             model.Message = ex.Message;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            DiagnosticsLog.Write("Export", ex);
             if (model.RoleVersion != version) return;
             model.Message = "Не удалось записать отчёт. Закройте файл в Excel или выберите другую папку.";
         }
