@@ -13,14 +13,21 @@ public sealed class ProductionContext(DbContextOptions<ProductionContext> option
 
     protected override void OnModelCreating(ModelBuilder model)
     {
-        model.Entity<Department>().HasKey(d => d.Name);
-        model.Entity<Order>().HasKey(o => o.Number);
+        model.Entity<Department>().HasKey(d => d.Name).HasName("Department_pkey");
+        model.Entity<Order>().HasKey(o => o.Number).HasName("Order_pkey");
+        model.Entity<Employee>().HasKey(e => e.Id).HasName("Employee_pkey");
+        model.Entity<WorkType>().HasKey(t => t.Id).HasName("WorkType_pkey");
+        model.Entity<Work>().HasKey(w => w.Id).HasName("Work_pkey");
         model.Entity<Employee>().HasOne<Department>().WithMany()
-            .HasForeignKey(e => e.DepartmentName).OnDelete(DeleteBehavior.Restrict);
+            .HasForeignKey(e => e.DepartmentName).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("Employee_DepartmentName_fkey");
         var work = model.Entity<Work>();
         work.Property(w => w.Hours).HasPrecision(10, 2);
-        work.HasOne<Employee>().WithMany().HasForeignKey(w => w.EmployeeId).OnDelete(DeleteBehavior.Restrict);
-        work.HasOne<Order>().WithMany().HasForeignKey(w => w.OrderNumber).OnDelete(DeleteBehavior.Restrict);
-        work.HasOne<WorkType>().WithMany().HasForeignKey(w => w.WorkTypeId).OnDelete(DeleteBehavior.Restrict);
+        work.HasOne<Employee>().WithMany().HasForeignKey(w => w.EmployeeId).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("Work_EmployeeId_fkey");
+        work.HasOne<Order>().WithMany().HasForeignKey(w => w.OrderNumber).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("Work_OrderNumber_fkey");
+        work.HasOne<WorkType>().WithMany().HasForeignKey(w => w.WorkTypeId).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("Work_WorkTypeId_fkey");
     }
 }

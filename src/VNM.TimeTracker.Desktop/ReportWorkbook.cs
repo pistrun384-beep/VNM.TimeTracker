@@ -1,0 +1,200 @@
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Xml;
+using System.Xml.Linq;
+using VNM.TimeTracker.Application;
+
+namespace VNM.TimeTracker.Desktop;
+
+/// <summary>Two-sheet Open XML workbook. User input is always an inline string, never a formula.</summary>
+public static class ReportWorkbook
+{
+    private static readonly XNamespace Sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private const string Relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private const int MaxBodyRows = 1_048_576 - 4;
+
+    public static string FileName(bool isDemo) =>
+        $"{(isDemo ? "ДЕМО_" : "")}ВНМ_Трудозатраты_{DateTime.Now:yyyy-MM-dd_HH-mm}";
+
+    public static void Save(string path, IReadOnlyList<OrderReport> orders, string caption, bool isDemo)
+    {
+        string prefix = isDemo ? "ДЕМО · учебные данные   /   " : "";
+        if (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows)
+            throw new InvalidDataException("Слишком много строк для Excel. Сократите период или число заказов.");
+
+        // Finish the archive before replacing any existing report.
+        var temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetRandomFileName());
+        try
+        {
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
+            {
+                WritePackage(zip);
+                WriteSheet(zip, 1, prefix + "ВНМ   /   Трудозатраты по заказам", caption,
+                    [26, 22, 42, 18, 16, 18],
+                    ["№ заказа", "Обозначение", "Название", "Статус", "Работ", "Часы"],
+                    orders.Select(o => new object?[] { o.Order.Number, o.Order.Designation, o.Order.Name,
+                        o.Order.IsCompleted ? "Закрыт" : "Открыт", o.Rows.Count, o.TotalHours }),
+                    ["Итого по выгрузке", null, null, null, orders.Sum(o => o.Rows.Count), orders.Sum(o => o.TotalHours)]);
+
+                WriteSheet(zip, 2, prefix + "ВНМ   /   Завершённые работы", caption,
+                    [26, 32, 46, 34, 27, 26, 17, 17, 16],
+                    ["№ заказа", "Заказ", "Работа", "Исполнитель", "Подразделение", "Тип работы",
+                        "Начало", "Окончание", "Часы"],
+                    orders.SelectMany(o => o.Rows.Select(r => new object?[] { o.Order.Number, o.Order.Name,
+                        r.Work.Name, r.EmployeeName, r.DepartmentName, r.WorkTypeName, r.Work.Started,
+                        r.Work.Finished, r.Work.Hours })),
+                    ["Итого по выгрузке", null, null, null, null, null, null, null, orders.Sum(o => o.TotalHours)]);
+            }
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    private static void WriteSheet(ZipArchive zip, int index, string title, string caption,
+        int[] widths, string[] headers, IEnumerable<object?[]> records, object?[] total)
+    {
+        using var stream = zip.CreateEntry($"xl/worksheets/sheet{index}.xml").Open();
+        using var xml = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(false) });
+        xml.WriteStartElement("worksheet", Sheet.NamespaceName);
+        new XElement(Sheet + "sheetViews",
+            new XElement(Sheet + "sheetView", new XAttribute("workbookViewId", 0), new XAttribute("showGridLines", 0),
+                new XElement(Sheet + "pane", new XAttribute("ySplit", 3), new XAttribute("topLeftCell", "A4"),
+                    new XAttribute("activePane", "bottomLeft"), new XAttribute("state", "frozen")))).WriteTo(xml);
+        new XElement(Sheet + "cols", widths.Select((width, i) =>
+            new XElement(Sheet + "col", new XAttribute("min", i + 1), new XAttribute("max", i + 1),
+                new XAttribute("width", width), new XAttribute("customWidth", 1)))).WriteTo(xml);
+
+        int line = 0;
+        xml.WriteStartElement("sheetData", Sheet.NamespaceName);
+        Row([title], 1, 32);
+        Row([caption], 2, 28);
+        Row(headers, 3, 26);
+        foreach (var record in records) Row(record, 0);
+        Row(total, 4, 25);
+        xml.WriteEndElement();
+
+        char last = (char)('A' + widths.Length - 1);
+        if (line > 4)
+            new XElement(Sheet + "autoFilter", new XAttribute("ref", $"A3:{last}{line - 1}")).WriteTo(xml);
+        new XElement(Sheet + "mergeCells", new XAttribute("count", 2),
+            new XElement(Sheet + "mergeCell", new XAttribute("ref", $"A1:{last}1")),
+            new XElement(Sheet + "mergeCell", new XAttribute("ref", $"A2:{last}2"))).WriteTo(xml);
+        xml.WriteEndElement();
+
+        void Row(object?[] values, int style, int height = 0)
+        {
+            var row = new XElement(Sheet + "row", new XAttribute("r", ++line));
+            if (height > 0) row.Add(new XAttribute("ht", height), new XAttribute("customHeight", 1));
+            for (int i = 0; i < values.Length; i++)
+            {
+                var cell = new XElement(Sheet + "c", new XAttribute("r", $"{(char)('A' + i)}{line}"));
+                object? value = values[i];
+                int format = style;
+                if (value is DateOnly date)
+                {
+                    if (date.Year >= 1900)
+                    {
+                        format = 5;
+                        // Excel reserves serial 60 for the nonexistent 29 February 1900.
+                        value = date.DayNumber - new DateOnly(1899, 12, 31).DayNumber +
+                            (date >= new DateOnly(1900, 3, 1) ? 1 : 0);
+                    }
+                    else value = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+                }
+                cell.Add(new XAttribute("s", format));
+                if (value is string text)
+                {
+                    if (text.Length > 32767)
+                        throw new InvalidDataException("Текст ячейки превышает ограничение Excel в 32 767 символов.");
+                    try { XmlConvert.VerifyXmlChars(text); }
+                    catch (XmlException)
+                    {
+                        throw new InvalidDataException("Отчёт содержит недопустимые управляющие символы.");
+                    }
+                    cell.Add(new XAttribute("t", "inlineStr"),
+                        new XElement(Sheet + "is", new XElement(Sheet + "t",
+                            new XAttribute(XNamespace.Xml + "space", "preserve"), text)));
+                }
+                else if (value != null) cell.Add(new XElement(Sheet + "v", value));
+                row.Add(cell);
+            }
+            row.WriteTo(xml);
+        }
+    }
+
+    private static void WritePackage(ZipArchive zip)
+    {
+        void Part(string name, string content)
+        {
+            using var stream = zip.CreateEntry(name).Open();
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+            writer.Write(content);
+        }
+
+        Part("[Content_Types].xml", """
+            <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+              <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+              <Default Extension="xml" ContentType="application/xml"/>
+              <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+              <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+              <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+              <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+            </Types>
+            """);
+        Part("_rels/.rels", $"""
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+              <Relationship Id="rId1" Type="{Relations}/officeDocument" Target="xl/workbook.xml"/>
+            </Relationships>
+            """);
+        Part("xl/workbook.xml", $"""
+            <workbook xmlns="{Sheet}" xmlns:r="{Relations}">
+              <sheets>
+                <sheet name="Заказы" sheetId="1" r:id="rId1"/>
+                <sheet name="Работы" sheetId="2" r:id="rId2"/>
+              </sheets>
+            </workbook>
+            """);
+        Part("xl/_rels/workbook.xml.rels", $"""
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+              <Relationship Id="rId1" Type="{Relations}/worksheet" Target="worksheets/sheet1.xml"/>
+              <Relationship Id="rId2" Type="{Relations}/worksheet" Target="worksheets/sheet2.xml"/>
+              <Relationship Id="rId3" Type="{Relations}/styles" Target="styles.xml"/>
+            </Relationships>
+            """);
+        Part("xl/styles.xml", $"""
+            <styleSheet xmlns="{Sheet}">
+              <numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/></numFmts>
+              <fonts count="4">
+                <font><sz val="11"/><color rgb="FF142B49"/><name val="Calibri"/></font>
+                <font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+                <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+                <font><b/><sz val="11"/><color rgb="FF104790"/><name val="Calibri"/></font>
+              </fonts>
+              <fills count="5">
+                <fill><patternFill patternType="none"/></fill>
+                <fill><patternFill patternType="gray125"/></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FF0B2449"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FF125CBF"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FFE4EFFF"/></patternFill></fill>
+              </fills>
+              <borders count="1"><border/></borders>
+              <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+              <cellXfs count="6">
+                <xf xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
+                <xf xfId="0" fontId="1" fillId="2" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" indent="1" horizontal="left"/></xf>
+                <xf xfId="0" fillId="4" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+                <xf xfId="0" fontId="2" fillId="3" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
+                <xf xfId="0" fontId="3" fillId="4" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
+                <xf xfId="0" numFmtId="164" applyNumberFormat="1"/>
+              </cellXfs>
+              <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+            </styleSheet>
+            """);
+    }
+}

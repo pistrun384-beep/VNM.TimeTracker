@@ -1,0 +1,396 @@
+using System.IO;
+using System.IO.Compression;
+using System.Xml.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using VNM.TimeTracker.Desktop;
+using VNM.TimeTracker.Application;
+using VNM.TimeTracker.Domain;
+
+internal static class Program
+{
+    [STAThread]
+    public static int Main()
+    {
+        // Never open the operator's database during this check.
+        Environment.SetEnvironmentVariable("VNM_CONNECTION", null);
+        var app = new App();
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            Console.Error.WriteLine(e.Exception);
+            e.Handled = true;
+            app.Shutdown(1);
+        };
+        app.InitializeComponent();
+        app.Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                var window = (MainWindow)app.MainWindow;
+                var vm = (MainViewModel)window.DataContext;
+                Require(vm.Ready && vm.Overview && vm.Dashboard.CompletedCount == 3, "Initial data");
+                Require(Text(window).Contains("88 ч"), "Overview total");
+                var original = window.Background;
+                app.ApplyTheme(!app.Dark);
+                await Layout(window);
+                Require(!Equals(original, window.Background), "Theme switch");
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                vm.NavigateCommand.Execute("workspace");
+                await Layout(window);
+                Require(Text(window).Contains("Новый заказ"), "Manager page");
+                vm.Number = "T-2";
+                vm.Designation = "КД";
+                vm.Title = "Второй заказ";
+                await vm.CreateCommand.ExecuteAsync(null);
+                Require(vm.Selected?.Number == "T-2", "New order selection");
+                vm.RoleIndex = 1;
+                await Layout(window);
+                Require(Text(window).Contains("Исполнитель"), "Engineer page");
+                vm.Executor = vm.Engineers.Last();
+                vm.SelectedType = vm.Types.Last();
+                vm.TaskName = "Проверка чертежей";
+                vm.Started = vm.Finished = new DateTime(2026, 12, 12);
+                vm.Hours = "2,5";
+                var list = (ListBox)window.FindName("OrderList");
+                list.SelectedItem = vm.Items.Single(o => o.Number == "1");
+                await Layout(window);
+                Require(vm.Selected?.Number == "1" && vm.TaskName == "" && vm.Hours == "" &&
+                    vm.HasUnsavedInput, "Draft belongs to the second order");
+                vm.NavigateCommand.Execute("overview");
+                vm.InspectCommand.Execute(vm.Items.Single(o => o.Number == "T-2"));
+                await Layout(window);
+                Require(vm.TaskName == "Проверка чертежей" && vm.Hours == "2,5" &&
+                    vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
+                    vm.Started == new DateTime(2026, 12, 12), "Restore draft from overview");
+                await vm.AddCommand.ExecuteAsync(null);
+                await Layout(window);
+                Require(!vm.HasUnsavedInput, "Clear saved draft");
+                Require(vm.SuccessNotice && Text(window).Contains("Работа добавлена."), "Save notification");
+                vm.RoleIndex = 2;
+                await Layout(window);
+                Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
+                await CheckReport(window, vm);
+                vm.NavigateCommand.Execute("overview");
+                app.ApplyTheme(!app.Dark);
+                await Layout(window);
+                vm.InspectCommand.Execute(vm.Items.Single(o => o.Number == "1"));
+                await Layout(window);
+                Require(vm.Summary.TotalHours == 88m && vm.Summary.SelectedCount == 1, "Order drilldown");
+                Require(vm.Dashboard.CompletedCount == 4 && vm.Dashboard.Hours == "90,5 ч", "Independent overview");
+                Console.WriteLine("OK: WPF demo, two palettes, three roles, 88 / 90.5 h and order selection.");
+                app.Shutdown(0);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                app.Shutdown(1);
+            }
+        }, DispatcherPriority.ApplicationIdle);
+        return app.Run();
+    }
+
+    private static async Task CheckReport(MainWindow window, MainViewModel vm)
+    {
+        var summary = vm.Summary;
+        var day = new DateTime(2026, 12, 12);
+        summary.FromDate = summary.ToDate = day;
+        await Layout(window);
+        Require(summary.TotalHours == 2.5m && summary.RowCount == 1 && Text(window).Contains("2,5 ч"),
+            "Inclusive period");
+        Require(vm.Overall == "90,5 ч" && summary.CanExport, "Unfiltered overall");
+        summary.Query = "несуществующая работа";
+        Require(summary.RowCount == 0 && summary.TotalHours == 0m, "Empty results");
+        await Layout(window);
+        string Field(string name) => ((TextBlock)window.FindName(name)).Text;
+        Require(Field("ReportTotal") == "0 ч" && Field("ReportRows") == "0", "Valid empty period");
+        summary.Query = "ЧЕРТЕЖЕЙ";
+        Require(summary.TotalHours == 2.5m, "Case-insensitive work filter");
+        summary.ToDate = day.AddDays(-1);
+        Require(summary.InvalidPeriod && !summary.CanExport, "Reversed period");
+        await Layout(window);
+        Require(Field("ReportTotal") == "—" && Field("ReportRows") == "—", "Invalid period placeholders");
+        int updates = 0;
+        void CountUpdate() => updates++;
+        summary.SelectionChanged += CountUpdate;
+        summary.ResetFiltersCommand.Execute(null);
+        summary.SelectionChanged -= CountUpdate;
+        Require(updates == 1, "Single reset update");
+        summary.Query = "   ";
+        Require(summary.HasFilters && summary.RowCount == 4, "Whitespace can be cleared");
+        summary.ResetFiltersCommand.Execute(null);
+        Require(summary.Query == "" && !summary.HasFilters, "Clear whitespace");
+        Require(summary.TotalHours == 90.5m && summary.RowCount == 4, "Reset filters");
+
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            Require(ReportWorkbook.FileName(true).StartsWith("ДЕМО_") &&
+                !ReportWorkbook.FileName(false).StartsWith("ДЕМО_"), "Mode in filename");
+            ReportWorkbook.Save(path, summary.Snapshot(), summary.FilterLabel, true);
+            CheckWorkbook(path, 2, 4, 90.5m, true, summary.FilterLabel);
+            await CheckRecovery(summary.Snapshot(), path);
+            await CheckEditor(summary.Snapshot());
+            await CheckSearch(window, summary.Snapshot()[0]);
+
+            summary.Query = vm.Executor!.FullName;
+            summary.SelectOnly("T-2");
+            Require(!summary.HasFilters && summary.SelectedCount == 1, "Drilldown clears filters");
+            summary.SelectAllCommand.Execute(null);
+            summary.Query = vm.Executor.FullName;
+            Require(summary.RowCount == 1 && summary.TotalHours == 2.5m, "Employee filter");
+            var snapshot = summary.Snapshot();
+            ReportWorkbook.Save(path, snapshot, summary.FilterLabel, false);
+            CheckWorkbook(path, 2, 1, 2.5m, false, summary.FilterLabel);
+            summary.Query = "нет такой работы";
+            ReportWorkbook.Save(path, summary.Snapshot(), summary.FilterLabel, true);
+            CheckWorkbook(path, 2, 0, 0m, true, summary.FilterLabel);
+            summary.ClearSelectionCommand.Execute(null);
+            Require(!summary.CanExport && summary.TotalHours == 0, "Empty selection");
+            summary.SelectAllCommand.Execute(null);
+            Console.WriteLine("OK: WPF filters, employee search, XLSX sheets, numeric values and replacement.");
+        }
+        finally { File.Delete(path); }
+    }
+
+    private sealed class TestServices(OrderReport[] data) :
+        IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService
+    {
+        public bool FailRead { get; set; }
+        public bool FailReport { get; set; }
+        public bool FailJournal { get; set; }
+        public bool RejectAndClose { get; set; }
+        public int Writes { get; private set; }
+        public Employee[] Staff { get; set; } =
+        [
+            new(1, "Инженер А", "Инженер", "Отдел А", UserRole.Engineer, true),
+            new(4, "Инженер Б", "Инженер", "Отдел Б", UserRole.Engineer, true)
+        ];
+
+        public Task<IReadOnlyList<Order>> ListAsync() => FailRead
+            ? throw new IOException("private detail")
+            : Task.FromResult<IReadOnlyList<Order>>(data.Select(r => r.Order).ToArray());
+        public Task<IReadOnlyList<OrderReport>> BuildAsync(IReadOnlyCollection<string> numbers) =>
+            FailReport ? throw new InvalidOperationException("private detail")
+                : Task.FromResult<IReadOnlyList<OrderReport>>(data);
+        Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
+        Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
+            Task.FromResult<IReadOnlyList<WorkType>>([new(1, "КД"), new(2, "Архив")]);
+        public Task<IReadOnlyList<Work>> ListAsync(string number) => FailJournal
+            ? throw new IOException("private detail")
+            : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
+                .Rows.Select(r => r.Work).ToArray());
+        public Task CreateAsync(Order order) => throw new NotSupportedException();
+        public Task CompleteAsync(string number) => throw new NotSupportedException();
+        public Task AddAsync(Work work)
+        {
+            Writes++;
+            if (RejectAndClose)
+            {
+                int i = Array.FindIndex(data, r => r.Order.Number == work.OrderNumber);
+                data[i] = data[i] with { Order = data[i].Order with { IsCompleted = true } };
+                throw new InvalidOperationException("private detail");
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    private static async Task CheckRecovery(OrderReport[] data, string path)
+    {
+        var service = new TestServices(data);
+        var vm = new MainViewModel(service, service, service, service, service) { RoleIndex = 2 };
+        var s = vm.Summary;
+        Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
+        await Refresh();
+        s.Choices.Single(c => c.Order.Number == "T-2").IsIncluded = false;
+        service.FailRead = true;
+        await Refresh();
+        Require(!vm.Ready && !s.CanExport && s.Snapshot().Length == 0 &&
+            vm.Message.Contains("прочитать") && !vm.Message.Contains("private detail"), "Read error");
+        service.FailRead = false;
+        service.FailReport = true;
+        await Refresh();
+        Require(!s.CanExport && vm.Message.Contains("сформировать") &&
+            !vm.Message.Contains("private detail"), "Report error");
+        service.FailReport = false;
+        await Refresh();
+        Require(vm.Ready && s.CanExport && s.Snapshot().Single().Order.Number == "1" &&
+            s.TotalHours == 88m && vm.Rows.Count() == 3, "Restore selected order");
+        ReportWorkbook.Save(path, s.Snapshot(), s.FilterLabel, true);
+        CheckWorkbook(path, 1, 3, 88m, true, s.FilterLabel, "1");
+        s.ClearSelectionCommand.Execute(null);
+        service.FailReport = true;
+        await Refresh();
+        service.FailReport = false;
+        await Refresh();
+        Require(vm.Ready && s.Choices.Length == 2 && !s.CanExport && !vm.Rows.Any() &&
+            s.SelectedCount == 0 && s.Snapshot().Length == 0, "Restore empty selection");
+    }
+
+    private static async Task CheckEditor(OrderReport[] data)
+    {
+        var service = new TestServices(data);
+        var vm = new MainViewModel(service, service, service, service, service) { RoleIndex = 1 };
+        Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
+        void Select(string number) => vm.HighlightedOrder = vm.Items.Single(o => o.Number == number);
+        var day = new DateTime(2026, 12, 12);
+        await Refresh();
+        Select("T-2");
+        vm.Executor = vm.Engineers.Last();
+        vm.SelectedType = vm.Types.Last();
+        vm.TaskName = "Сверка";
+        vm.Hours = "3,75";
+        vm.StateIndex = (int)WorkState.Paused;
+        vm.Started = day;
+        vm.Finished = null;
+        service.FailRead = true;
+        await Refresh();
+        await Refresh();
+        Require(!vm.Ready && vm.HasUnsavedInput && !vm.CanAdd, "Keep draft during outage");
+        service.FailRead = false;
+        await Refresh();
+        Require(vm.Selected?.Number == "T-2" && vm.TaskName == "Сверка" && vm.Hours == "3,75" &&
+            vm.Started == day && vm.Finished == null && vm.StateIndex == (int)WorkState.Paused &&
+            vm.Executor?.Id == 4 && vm.SelectedType?.Id == 2 && vm.CanAdd, "Recover editor after retries");
+
+        Select("1");
+        vm.TaskName = "Другой черновик";
+        service.FailJournal = true;
+        Select("T-2");
+        Require(!vm.CanAdd && !vm.Editable && vm.Total == "—" && vm.EmptyHint.Contains("недоступен"),
+            "Journal failure blocks editing");
+        await vm.AddCommand.ExecuteAsync(null);
+        vm.RoleIndex = 0;
+        vm.ConfirmCommand.Execute(null);
+        Require(!vm.Confirming && service.Writes == 0, "No writes on unreadable journal");
+        service.FailJournal = false;
+        await Refresh();
+        Require(vm.Selected?.Number == "T-2" && vm.Editable && vm.Total == "2,5 ч", "Restore manager selection");
+        vm.RoleIndex = 1;
+        Select("1");
+        Require(vm.TaskName == "Другой черновик" && vm.Hours == "", "Independent drafts");
+        vm.TaskName = "";
+        Select("T-2");
+        service.Staff = [service.Staff[0]];
+        await Refresh();
+        Require(vm.Executor == null && !vm.CanAdd && vm.TaskName == "Сверка" &&
+            vm.DirectoryHint.Contains("исполнителя"), "No substitution for inactive employee");
+        var row = vm.Rows.Single();
+        Require(Equals(row.GetType().GetProperty("EmployeeName")!.GetValue(row),
+            data.Single(r => r.Order.Number == "T-2").Rows.Single().EmployeeName),
+            "Historical employee name from report");
+
+        vm.Executor = vm.Engineers.Single();
+        service.FailRead = true;
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(!vm.Ready && service.Writes == 1 && vm.Message.Contains("сохранены"), "Saved before outage");
+        service.FailRead = false;
+        await Refresh();
+        Require(vm.Selected?.Number == "T-2" && !vm.HasUnsavedInput && vm.TaskName == "" &&
+            vm.Hours == "" && service.Writes == 1, "No duplicate draft or write after success");
+
+        vm.TaskName = "Конфликт";
+        vm.Hours = "1";
+        service.RejectAndClose = true;
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(vm.Selected is { Number: "T-2", IsCompleted: true } && !vm.CanAdd && !vm.SuccessNotice &&
+            vm.TaskName == "Конфликт" && service.Writes == 2 && !vm.Message.Contains("private detail"),
+            "Reload concurrent closure without retrying the write");
+        Console.WriteLine("OK: drafts, journal failure, inactive employee, saved write and concurrent closure.");
+    }
+
+    private static async Task CheckSearch(MainWindow window, OrderReport source)
+    {
+        var s = new ReportSelection();
+        var sample = source.Rows.First();
+        var rows = Enumerable.Range(1, 50_000).Select(id => sample with
+        {
+            Work = sample.Work with { Id = id, Name = $"Чертёж №{id}" }
+        }).ToArray();
+        var large = new OrderReport(source.Order, rows, rows.Sum(r => r.Work.Hours));
+        s.Load([large]);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 10; i++) s.Query = $"нет совпадений {i}";
+        timer.Stop();
+        Require(s.RowCount == 0, "Large report search");
+        Console.WriteLine($"Search 50000 rows, 10 queries: {timer.ElapsedMilliseconds} ms");
+
+        // Exercise the real grid and its bindings, separately from the filter timing.
+        var service = new TestServices([large]);
+        var model = new MainViewModel(service, service, service, service, service) { RoleIndex = 2 };
+        await model.RefreshCommand.ExecuteAsync(null);
+        var grid = (DataGrid)window.FindName("Journal");
+        try
+        {
+            grid.DataContext = model;
+            await Layout(window);
+            Require(grid.Items.Count == rows.Length, "Large grid count");
+            grid.ScrollIntoView(grid.Items[rows.Length - 1]);
+            await Layout(window);
+            Require(grid.ItemContainerGenerator.ContainerFromIndex(rows.Length - 1) is DataGridRow,
+                "Scroll to last report row");
+            model.Summary.Query = "№50000";
+            await Layout(window);
+            Require(grid.Items.Count == 1 && model.Summary.TotalHours == sample.Work.Hours &&
+                Text(grid).Any(t => t.Contains("Чертёж №50000")), "Large grid filter");
+            model.Summary.ResetFiltersCommand.Execute(null);
+            await Layout(window);
+            Require(grid.Items.Count == rows.Length, "Large grid reset");
+            Console.WriteLine("OK: WPF grid, 50000 rows, scroll, filter and reset.");
+        }
+        finally { grid.ClearValue(FrameworkElement.DataContextProperty); }
+    }
+
+    private static void CheckWorkbook(string path, int orders, int works, decimal total,
+        bool demo, string caption, string? onlyOrder = null)
+    {
+        using var archive = ZipFile.OpenRead(path);
+        XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        XDocument Read(string part)
+        {
+            using var stream = archive.GetEntry(part)!.Open();
+            return XDocument.Load(stream);
+        }
+        Require(Read("xl/workbook.xml").Descendants(ns + "sheet").Select(s => (string?)s.Attribute("name"))
+            .SequenceEqual(new[] { "Заказы", "Работы" }), "Sheet names");
+        foreach (var (index, count, column) in new[] { (1, orders, "F"), (2, works, "I") })
+        {
+            var sheet = Read($"xl/worksheets/sheet{index}.xml");
+            var rows = sheet.Descendants(ns + "row").ToArray();
+            Require(rows[0].Value.Contains("ДЕМО · учебные данные") == demo &&
+                rows[1].Value == caption && rows[^1].Value.StartsWith("Итого по выгрузке"), "Workbook labels");
+            if (onlyOrder != null)
+                Require(rows.Skip(3).Take(count).All(r => r.Elements(ns + "c").First().Value == onlyOrder),
+                    "Only selected order on each sheet");
+            Require(rows.Length == count + 4 && !sheet.Descendants(ns + "f").Any(), "Workbook rows");
+            var cells = rows.Skip(3).SelectMany(r => r.Elements(ns + "c"))
+                .Where(c => ((string)c.Attribute("r")!).StartsWith(column, StringComparison.Ordinal))
+                .Select(c => (decimal)c.Element(ns + "v")!).ToArray();
+            Require(cells.Length == count + 1 && cells[^1] == total && cells[..^1].Sum() == total, "Numeric totals");
+            if (index == 2 && count > 0)
+                Require(rows[3].Elements(ns + "c").Any(c => (string?)c.Attribute("s") == "5" &&
+                    c.Element(ns + "v") != null), "Date cells");
+        }
+    }
+
+    private static async Task Layout(Window window)
+    {
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        window.UpdateLayout();
+    }
+
+    private static IEnumerable<string> Text(DependencyObject node)
+    {
+        if (node is UIElement { IsVisible: false }) yield break;
+        if (node is TextBlock block) yield return block.Text;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            foreach (var value in Text(VisualTreeHelper.GetChild(node, i))) yield return value;
+    }
+
+    private static void Require(bool condition, string step)
+    {
+        if (!condition) throw new InvalidOperationException("WPF check failed: " + step);
+    }
+}
