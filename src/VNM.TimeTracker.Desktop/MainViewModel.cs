@@ -245,13 +245,14 @@ public partial class MainViewModel : ObservableObject
 
     private void ApplyReport(IReadOnlyList<OrderReport> report)
     {
-        currentReport = report;
+        // Keep the displayed snapshot independent of mutable service collections.
+        currentReport = report.Select(r => r with { Rows = r.Rows.ToArray() }).ToArray();
         reportedEmployees.Clear();
-        foreach (var order in report)
+        foreach (var order in currentReport)
             foreach (var row in order.Rows)
                 reportedEmployees.TryAdd(row.Work.EmployeeId, (row.EmployeeName, row.DepartmentName));
-        Dashboard = new DashboardSnapshot(report);
-        Summary.Load(report);
+        Dashboard = new DashboardSnapshot(currentReport);
+        Summary.Load(currentReport);
         OnPropertyChanged(nameof(Overall));
     }
 
