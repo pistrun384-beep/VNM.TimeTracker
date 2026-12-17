@@ -173,11 +173,11 @@ public partial class MainViewModel : ObservableObject
     {
         null => "Нет заказа", { IsCompleted: true } => "Закрыт", _ => "Открыт"
     };
-    public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal.Select(r => r.Work).ToArray(), Selected.Number));
+    public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal.Select(r => r.Work), Selected.Number));
     public string Overall => Dashboard.Hours;
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
-    public IEnumerable<object> Rows => (Economist ? Summary.CompletedWorks.AsEnumerable() : journal)
+    public IEnumerable<object> Rows => (Economist ? Summary.CompletedWorks : journal)
         .Select(r => DisplayRow(r.Work, r.EmployeeName, r.DepartmentName, r.WorkTypeName));
 
     private object DisplayRow(Work w, string employee, string department, string type) => new
@@ -216,12 +216,13 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnRoleIndexChanging(int value)
     {
-        if (Engineer) RememberDraft(Selected);
+        if (Engineer && Ready) RememberDraft(Selected);
+        if (Manager) orderDraft = (Number, Designation, Title);
     }
 
     partial void OnRoleIndexChanged(int value)
     {
-        bool reload = startedLoading;
+        (Number, Designation, Title) = Manager ? orderDraft : ("", "", "");
         var number = Selected?.Number ?? retryNumber;
         roleVersion++;
         viewVersion++;
@@ -250,9 +251,10 @@ public partial class MainViewModel : ObservableObject
             Message = Denied;
             return;
         }
-        RoleChange = reload ? RunAsync(number) : Task.CompletedTask;
+        RoleChange = startedLoading ? RunAsync(number) : Task.CompletedTask;
     }
 
+    private (string Number, string Designation, string Title) orderDraft = ("", "", "");
     private bool startedLoading;
 
     partial void OnOverviewChanged(bool value)
@@ -301,19 +303,19 @@ public partial class MainViewModel : ObservableObject
         {
             var rows = await queries.JournalAsync(Role, order.Number);
             if (version != journalVersion) return;
-            // Compare unfiltered rows so report filters never affect the dashboard.
+            // Refresh the overview only if completed work has changed.
             if (!MatchesJournal(overviewRows, order.Number, rows))
             {
-                var report = await queries.OverviewAsync(Role);
+                var overview = await queries.OverviewAsync(Role);
                 if (version != journalVersion) return;
-                if (!MatchesJournal(report, order.Number, rows))
+                if (!MatchesJournal(overview, order.Number, rows))
                 {
                     rows = await queries.JournalAsync(Role, order.Number);
                     if (version != journalVersion) return;
-                    if (!MatchesJournal(report, order.Number, rows))
+                    if (!MatchesJournal(overview, order.Number, rows))
                         throw new InvalidOperationException("Journal changed during refresh.");
                 }
-                ApplyOverview(report);
+                ApplyOverview(overview);
             }
             journal = rows;
             journalReady = true;
@@ -357,6 +359,7 @@ public partial class MainViewModel : ObservableObject
         SuccessNotice = false;
         Message = "Загрузка…";
         bool saved = false;
+        bool overviewLoaded = false;
         string? rejection = null;
         const string readError = "Не удалось прочитать данные. Проверьте подключение и нажмите «Обновить».";
         string failure = save == null ? readError : "Не удалось подтвердить сохранение. Обновите список перед повтором.";
@@ -404,6 +407,7 @@ public partial class MainViewModel : ObservableObject
             {
                 Items = list;
                 ApplyOverview(overview);
+                overviewLoaded = true;
                 failure = "Не удалось сформировать отчёт. Нажмите «Обновить».";
                 var report = await reports.BuildAsync(role, list.Select(o => o.Number).ToArray());
                 if (epoch != roleVersion) return false;
@@ -452,7 +456,7 @@ public partial class MainViewModel : ObservableObject
             retryNumber = saved ? number : Selected?.Number ?? retryNumber;
             journalReady = false;
             journal = [];
-            if (!Economist || failure == readError)
+            if (!overviewLoaded)
             {
                 Items = [];
                 ApplyOverview([]);

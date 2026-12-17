@@ -104,12 +104,15 @@ public partial class MainWindow : Window
         model.Busy = true;
         try
         {
+            bool committed = false;
             await Task.Run(() => ReportWorkbook.Save(role, path, orders, caption, isDemo,
                 commit => Dispatcher.Invoke(() =>
                 {
-                    if (model.CanExport(version)) commit();
+                    if (!model.CanExport(version)) return;
+                    commit();
+                    committed = true;
                 })));
-            if (model.RoleVersion != version) return;
+            if (model.RoleVersion != version || !committed) return;
             model.SuccessNotice = true;
             model.Message = $"Отчёт сохранён в {path}";
         }

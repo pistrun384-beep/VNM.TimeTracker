@@ -19,7 +19,8 @@ public partial class MainViewModel
     private WorkDraft CurrentDraft() => new(TaskName, Hours, StateIndex, Started, Finished,
         Executor?.Id, SelectedType?.Id, editorDay);
 
-    public bool HasUnsavedInput => Number.Length > 0 || Designation.Length > 0 || Title.Length > 0 ||
+    public bool HasUnsavedInput => (!Manager && (orderDraft.Number.Length > 0 ||
+        orderDraft.Designation.Length > 0 || orderDraft.Title.Length > 0)) || Number.Length > 0 || Designation.Length > 0 || Title.Length > 0 ||
         (Selected != null && CurrentDraft().HasInput) || drafts.Values.Any(d => d.HasInput);
 
     private void RememberDraft(Order? order)
