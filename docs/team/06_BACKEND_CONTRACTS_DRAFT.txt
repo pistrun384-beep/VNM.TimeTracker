@@ -1,0 +1,17 @@
+ПРОЕКТ ДЛЯ СОГЛАСОВАНИЯ · Backend / Desktop
+Проверено по develop f609a9d и feature/desktop-orders b988f90. Сборка не проверялась.
+Все пять методов IOrderService и IWorkService совместимы с DemoServices. Сигнатуры, порядок значений WorkState и Report.Total сохраняем.
+CreateAsync принимает открытый заказ с уникальным строковым номером. CompleteAsync закрывает его. AddAsync принимает Work.Id = 0, ключ назначает PostgreSQL. После записи Desktop перечитывает данные.
+Для первой демонстрации создать инженера и тип работы с ID 1. В дальнейшем Desktop передаёт выбранные ID из справочников, без констант.
+Предлагаемые дополнения в Application
+IEmployeeService.ListAsync() -> Task<IReadOnlyList<Employee>> (активные пользователи)
+IWorkTypeService.ListAsync() -> Task<IReadOnlyList<WorkType>>
+IReportService.BuildAsync(IReadOnlyCollection<string> orderNumbers) -> Task<IReadOnlyList<OrderReport>>
+OrderReport(Order Order, IReadOnlyList<ReportRow> Rows, decimal TotalHours)
+ReportRow(Work Work, string EmployeeName, string DepartmentName, string WorkTypeName)
+Один результат на уникальный выбранный заказ, включая пустые с нулевым итогом. Только завершённые работы. Общая сумма — сумма TotalHours. Не выполнять отдельный запрос для каждого заказа.
+Согласовать до реализации
+1. Подтвердить модели отчёта и выбор исполнителя по роли.
+2. Запрещать ли закрытие при активных и приостановленных работах? Сначала потребуется механизм завершения таких работ в Desktop.
+3. Предлагается перехватывать ошибки бизнес-правил отдельно от сбоев подключения. Не показывать технические детали БД.
+Проверка интеграции — после перезапуска заказ 1 «Реактор» содержит 3 работы на 20, 64 и 4 часа, итог 88. Второй заказ и отменённые работы не изменяют эту сумму.
