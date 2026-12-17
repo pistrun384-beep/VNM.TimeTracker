@@ -56,8 +56,10 @@ public partial class MainViewModel : ObservableObject
     public string DirectoryHint => Engineers.Length == 0 ? "Нет активных инженеров. Обновите справочник."
         : Types.Length == 0 ? "Нет типов работ. Обновите справочник."
         : Executor == null ? "Выберите исполнителя."
-        : SelectedType == null ? "Выберите тип работы." : "";
-    public bool CanAdd => Editable && Executor != null && SelectedType != null;
+        : "";
+    public bool CanAdd => Editable && Executor != null && SelectedType != null &&
+        !string.IsNullOrWhiteSpace(TaskName) && !string.IsNullOrWhiteSpace(Hours) &&
+        StateIndex >= 0 && StateIndex < States.Length && Started != null && (!NeedsEnd || Finished != null);
     partial void OnExecutorChanged(Employee? value) => UpdateAssignment();
     partial void OnSelectedTypeChanged(WorkType? value) => UpdateAssignment();
 
@@ -76,11 +78,11 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string number = "";
     [ObservableProperty] private string designation = "";
     [ObservableProperty] private string title = "";
-    [ObservableProperty] private string taskName = "";
-    [ObservableProperty] private string hours = "";
-    [ObservableProperty] private int stateIndex = (int)WorkState.Completed;
-    [ObservableProperty] private DateTime? started = DateTime.Today;
-    [ObservableProperty] private DateTime? finished = DateTime.Today;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private string taskName = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private string hours = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private int stateIndex = (int)WorkState.Completed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private DateTime? started = DateTime.Today;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private DateTime? finished = DateTime.Today;
     private string message = "";
     public string Message
     {
@@ -183,7 +185,7 @@ public partial class MainViewModel : ObservableObject
         Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
         EmployeeName = employee, Department = department, WorkTypeName = type,
         StateCode = w.State, State = States[(int)w.State], Time = Format(w.Hours),
-        Dates = $"{w.Started:dd.MM.yyyy}  →\n{w.Finished?.ToString("dd.MM.yyyy") ?? "—"}"
+        Dates = $"{w.Started:dd.MM.yyyy} → {w.Finished?.ToString("dd.MM.yyyy") ?? "—"}"
     };
 
     private void UpdateScreen()

@@ -172,7 +172,7 @@
           </Grid>
          </DockPanel>
         </Border>
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="WorkspaceScroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">
          <StackPanel Margin="18,20,18,0">
           <DockPanel Margin="0,0,0,16">
            <Button x:Name="ExportButton" DockPanel.Dock="Right" Visibility="{Binding Economist, Converter={StaticResource Visible}}"
@@ -196,7 +196,7 @@
              </Grid.ColumnDefinitions>
              <StackPanel Margin="0,0,14,0">
               <TextBlock Style="{StaticResource Label}" Text="Работа, исполнитель, подразделение или тип"/>
-              <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
+              <TextBox x:Name="ReportQuery" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
                        AutomationProperties.Name="Поиск по завершённым работам"/>
              </StackPanel>
              <StackPanel Grid.Column="1" Margin="0,0,14,0">
@@ -218,10 +218,10 @@
                 </Style>
                </TextBlock.Style>
               </TextBlock>
-              <DatePicker Height="38" SelectedDate="{Binding ToDate, Mode=TwoWay}"
+              <DatePicker x:Name="ReportTo" Height="38" SelectedDate="{Binding ToDate, Mode=TwoWay}"
                           AutomationProperties.Name="Конец периода отчёта"/>
              </StackPanel>
-             <Button Grid.Column="3" Content="Сбросить фильтры" Style="{StaticResource Secondary}"
+             <Button x:Name="ReportReset" Grid.Column="3" Content="Сбросить фильтры" Style="{StaticResource Secondary}"
                      VerticalAlignment="Bottom" Command="{Binding ResetFiltersCommand}" IsEnabled="{Binding HasFilters}"/>
             </Grid>
             <Border Background="{DynamicResource Line}" Height="1" Margin="0,0,0,12"/>
@@ -424,7 +424,7 @@
              </StackPanel>
              <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" Text="{Binding JournalTitle}"/>
             </DockPanel>
-            <DataGrid x:Name="Journal" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
+            <DataGrid ScrollViewer.HorizontalScrollBarVisibility="Auto" x:Name="Journal" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Line}"
                       BorderThickness="0" Background="{DynamicResource Surface}" MaxHeight="420" CanUserReorderColumns="False">
              <DataGrid.Columns>
@@ -448,7 +448,7 @@
                 </DataTemplate>
                </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="Период" Width="112" Binding="{Binding Dates, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
+              <DataGridTextColumn Header="Период" Width="212" Binding="{Binding Dates, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
               <DataGridTemplateColumn Header="Состояние" Width="145">
                <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>

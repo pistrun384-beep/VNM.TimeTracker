@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Application;
@@ -51,7 +52,9 @@ internal static class Program
                 await Layout(window);
                 Require(Text(window).Contains("Исполнитель"), "Engineer page");
                 vm.Executor = vm.Engineers.Last();
+                Require(!vm.CanAdd && !Text(window).Contains("Выберите тип работы."), "No type reminder");
                 vm.SelectedType = vm.Types.Last();
+                Require(!vm.CanAdd, "Incomplete work cannot be submitted");
                 vm.TaskName = "Проверка чертежей";
                 vm.Started = vm.Finished = new DateTime(2026, 12, 12);
                 vm.Hours = "2,5";
@@ -74,6 +77,7 @@ internal static class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
                 await CheckDates(window, app);
+                await CheckReportLayout(window, vm, app);
                 await CheckReport(window, vm);
                 vm.NavigateCommand.Execute("overview");
                 app.ApplyTheme(!app.Dark);
@@ -229,6 +233,98 @@ internal static class Program
         Require(label.DesiredSize.Width <= header.ActualWidth - header.Padding.Left - header.Padding.Right,
             "Calendar month title fits");
         Console.WriteLine($"OK: calendar at {scale * 100}% ({bitmap.PixelWidth}x{bitmap.PixelHeight}).");
+    }
+
+    private static async Task CheckReportLayout(MainWindow window, MainViewModel vm, App app)
+    {
+        var summary = vm.Summary;
+        var original = summary.Snapshot();
+        var sample = original.First().Rows.First();
+        var end = new DateTime(2026, 12, 18);
+        var start = DateOnly.FromDateTime(end.AddDays(-1));
+        ReportRow Row(int id, decimal hours) => sample with
+        {
+            Work = sample.Work with { Id = id, Hours = hours, Started = start,
+                Finished = id == 1 ? start : start.AddDays(1) }
+        };
+        summary.Load([new OrderReport(original.First().Order, [Row(1, 10), Row(2, 20), Row(3, 64)], 94)]);
+        var scroll = (ScrollViewer)window.FindName("WorkspaceScroll");
+        var table = (DataGrid)window.FindName("Journal");
+        var controls = new[] { "ReportQuery", "ReportFrom", "ReportTo", "ReportReset" }
+            .Select(name => (FrameworkElement)window.FindName(name)).ToArray();
+        Rect[] Positions() => controls.Select(c => new Rect(c.TranslatePoint(new Point(), window), c.RenderSize)).ToArray();
+        async Task Filter(int offset)
+        {
+            summary.ToDate = end.AddDays(offset);
+            await Layout(window);
+            Require(summary.RowCount == (offset == 0 ? 3 : 1) &&
+                summary.TotalHours == (offset == 0 ? 94m : 10m), "Report boundary totals");
+        }
+
+        // Recreate the previous Auto layout at the exact scrollbar threshold.
+        window.Width = 1240;
+        window.Height = 820;
+        scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        await Filter(-1);
+        double shortHeight = scroll.ExtentHeight;
+        await Filter(0);
+        window.Height += (shortHeight + scroll.ExtentHeight) / 2 - scroll.ViewportHeight;
+        await Layout(window);
+        var before = Positions();
+        await Filter(-1);
+        Console.WriteLine($"Auto layout search width: {before[0].Width} -> {Positions()[0].Width}");
+        scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Visible;
+        await Layout(window);
+        Require(!table.CanUserResizeColumns && table.Columns.All(c => !c.CanUserResize) &&
+            table.EnableRowVirtualization, "Fixed separators and virtualized rows");
+
+        var gif = new GifBitmapEncoder();
+        void Capture()
+        {
+            var root = (FrameworkElement)window.Content;
+            var bitmap = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight,
+                96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            var meta = new BitmapMetadata("gif");
+            meta.SetQuery("/grctlext/Delay", (ushort)120);
+            gif.Frames.Add(BitmapFrame.Create(bitmap, null, meta, null));
+        }
+        foreach (var size in new[] { "window", "minimum", "maximized" })
+        {
+            if (size == "minimum") { window.Width = window.MinWidth; window.Height = window.MinHeight; }
+            if (size == "maximized") window.WindowState = WindowState.Maximized;
+            for (int theme = 0; theme < 2; theme++)
+            {
+                app.ApplyTheme(!app.Dark);
+                await Filter(0);
+                var stable = Positions();
+                foreach (int offset in new[] { 0, -1, 0 })
+                {
+                    await Filter(offset);
+                    Require(Positions().SequenceEqual(stable), "Stable filters " + size);
+                    if (size == "window") Capture();
+                }
+                Require(Text(table).Contains("17.12.2026 → 18.12.2026"), "Single line dates");
+                summary.Query = "нет такой работы";
+                await Layout(window);
+                Require(summary.RowCount == 0 && Positions().SequenceEqual(stable), "Stable empty report");
+                summary.FromDate = end.AddDays(1);
+                await Layout(window);
+                Require(summary.InvalidPeriod && Positions().SequenceEqual(stable), "Stable invalid period");
+                summary.ResetFiltersCommand.Execute(null);
+                await Layout(window);
+                Require(Positions().SequenceEqual(stable), "Stable reset");
+            }
+        }
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string folder)
+        {
+            using var output = File.Create(Path.Combine(folder, "report-dates.gif"));
+            gif.Save(output);
+        }
+        window.WindowState = WindowState.Normal;
+        summary.Load(original);
+        await Layout(window);
+        Console.WriteLine("OK: 94 / 10 / 94, stable filters, both themes, three window sizes.");
     }
 
     private static async Task CheckReport(MainWindow window, MainViewModel vm)
