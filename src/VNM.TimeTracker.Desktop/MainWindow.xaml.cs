@@ -83,18 +83,18 @@ public partial class MainWindow : Window
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить отчёт по трудозатратам",
-            FileName = ReportWorkbook.FileName(isDemo),
-            Filter = "Книга Excel (*.xlsx)|*.xlsx",
-            DefaultExt = ".xlsx",
+            FileName = Path.GetFileNameWithoutExtension(ReportWorkbook.FileName(isDemo)),
+            Filter = "Книга Excel (*.xlsx)|*.xlsx|JSON (*.json)|*.json|XML (*.xml)|*.xml",
+            DefaultExt = "",
             AddExtension = true,
             OverwritePrompt = true
         };
         if (dialog.ShowDialog(this) != true || !model.CanExport(version) || model.Busy) return;
         model.SuccessNotice = false;
         model.Message = "";
-        if (!string.Equals(Path.GetExtension(dialog.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
+        if (Path.GetExtension(dialog.FileName).ToLowerInvariant() is not (".xlsx" or ".json" or ".xml"))
         {
-            model.Message = "Сохраните отчёт с расширением .xlsx.";
+            model.Message = "Сохраните отчёт с расширением .xlsx, .json или .xml.";
             return;
         }
 
@@ -126,7 +126,7 @@ public partial class MainWindow : Window
         {
             DiagnosticsLog.Write("Export", ex);
             if (model.RoleVersion != version) return;
-            model.Message = "Не удалось записать отчёт. Закройте файл в Excel или выберите другую папку.";
+            model.Message = "Не удалось записать отчёт. Закройте файл или выберите другую папку.";
         }
         finally { if (model.RoleVersion == version) model.Busy = false; }
     }
