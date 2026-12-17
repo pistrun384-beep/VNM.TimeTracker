@@ -37,3 +37,7 @@ jobs:
           dotnet run --no-build --project tools/Setup -- --verify
         env:
           VNM_CONNECTION: Host=localhost;Database=vnm_ci;Username=postgres;Password=local_ci_only
+      - name: Test business rules on disposable PostgreSQL
+        run: dotnet test tests/VNM.TimeTracker.PostgresTests -c Release
+        env:
+          VNM_CONNECTION: Host=localhost;Database=vnm_ci;Username=postgres;Password=local_ci_only
