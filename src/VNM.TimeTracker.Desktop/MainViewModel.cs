@@ -237,7 +237,8 @@ public partial class MainViewModel : ObservableObject
     private void ResetWork()
     {
         TaskName = Hours = "";
-        Started = Finished = DateTime.Today;
+        editorDay = DateTime.Today;
+        Started = Finished = editorDay;
         StateIndex = (int)WorkState.Completed;
     }
 

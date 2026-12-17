@@ -133,7 +133,7 @@ internal static class Program
             CheckWorkbook(path, 2, 4, 90.5m, true, summary.FilterLabel);
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
-            CheckSearch(summary.Snapshot()[0]);
+            await CheckSearch(window, summary.Snapshot()[0]);
 
             summary.Query = vm.Executor!.FullName;
             summary.SelectOnly("T-2");
@@ -301,16 +301,46 @@ internal static class Program
         Console.WriteLine("OK: drafts, journal failure, inactive employee, saved write and concurrent closure.");
     }
 
-    private static void CheckSearch(OrderReport source)
+    private static async Task CheckSearch(MainWindow window, OrderReport source)
     {
         var s = new ReportSelection();
-        var rows = Enumerable.Repeat(source.Rows.First(), 50_000).ToArray();
-        s.Load([new OrderReport(source.Order, rows, rows.Sum(r => r.Work.Hours))]);
+        var sample = source.Rows.First();
+        var rows = Enumerable.Range(1, 50_000).Select(id => sample with
+        {
+            Work = sample.Work with { Id = id, Name = $"Чертёж №{id}" }
+        }).ToArray();
+        var large = new OrderReport(source.Order, rows, rows.Sum(r => r.Work.Hours));
+        s.Load([large]);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < 10; i++) s.Query = $"нет совпадений {i}";
         timer.Stop();
         Require(s.RowCount == 0, "Large report search");
         Console.WriteLine($"Search 50000 rows, 10 queries: {timer.ElapsedMilliseconds} ms");
+
+        // Exercise the real grid and its bindings, separately from the filter timing.
+        var service = new TestServices([large]);
+        var model = new MainViewModel(service, service, service, service, service) { RoleIndex = 2 };
+        await model.RefreshCommand.ExecuteAsync(null);
+        var grid = (DataGrid)window.FindName("Journal");
+        try
+        {
+            grid.DataContext = model;
+            await Layout(window);
+            Require(grid.Items.Count == rows.Length, "Large grid count");
+            grid.ScrollIntoView(grid.Items[rows.Length - 1]);
+            await Layout(window);
+            Require(grid.ItemContainerGenerator.ContainerFromIndex(rows.Length - 1) is DataGridRow,
+                "Scroll to last report row");
+            model.Summary.Query = "№50000";
+            await Layout(window);
+            Require(grid.Items.Count == 1 && model.Summary.TotalHours == sample.Work.Hours &&
+                Text(grid).Any(t => t.Contains("Чертёж №50000")), "Large grid filter");
+            model.Summary.ResetFiltersCommand.Execute(null);
+            await Layout(window);
+            Require(grid.Items.Count == rows.Length, "Large grid reset");
+            Console.WriteLine("OK: WPF grid, 50000 rows, scroll, filter and reset.");
+        }
+        finally { grid.ClearValue(FrameworkElement.DataContextProperty); }
     }
 
     private static void CheckWorkbook(string path, int orders, int works, decimal total,

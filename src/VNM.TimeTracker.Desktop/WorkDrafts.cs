@@ -6,17 +6,18 @@ public partial class MainViewModel
 {
     // Only inactive editors are cached. Never carry work fields across order numbers.
     private sealed record WorkDraft(string Name, string Hours, int State, DateTime? Start,
-        DateTime? End, int? EmployeeId, int? TypeId)
+        DateTime? End, int? EmployeeId, int? TypeId, DateTime DefaultDay)
     {
         public bool HasInput => Name.Length > 0 || Hours.Length > 0 ||
-            State != (int)WorkState.Completed || Start != DateTime.Today || End != DateTime.Today;
+            State != (int)WorkState.Completed || Start != DefaultDay || End != DefaultDay;
     }
 
     private readonly Dictionary<string, WorkDraft> drafts = new();
     private string? retryNumber;
+    private DateTime editorDay = DateTime.Today;
 
     private WorkDraft CurrentDraft() => new(TaskName, Hours, StateIndex, Started, Finished,
-        Executor?.Id, SelectedType?.Id);
+        Executor?.Id, SelectedType?.Id, editorDay);
 
     public bool HasUnsavedInput => Number.Length > 0 || Designation.Length > 0 || Title.Length > 0 ||
         (Selected != null && CurrentDraft().HasInput) || drafts.Values.Any(d => d.HasInput);
@@ -30,6 +31,7 @@ public partial class MainViewModel
     {
         if (order != null && drafts.Remove(order.Number, out var draft))
         {
+            editorDay = draft.DefaultDay;
             TaskName = draft.Name;
             Hours = draft.Hours;
             StateIndex = draft.State;
