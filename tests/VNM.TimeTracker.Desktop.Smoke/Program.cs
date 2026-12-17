@@ -505,11 +505,17 @@ internal static class Program
         var vm = new MainViewModel(service, service, service, service, service, service);
         await vm.RefreshCommand.ExecuteAsync(null);
         Require(service.ReportReads == 0 && vm.Dashboard.TopOrders.First().TotalHours == 88m, "Independent top orders");
+        var orders = Enumerable.Range(1, 7).Select(i => new Order(i.ToString(), "КД", "Заказ", false)).ToArray();
+        var top = new MainViewModel.DashboardSnapshot(orders, orders.Select((o, i) =>
+            new OverviewWork(i, o.Number, "Работа", null, i, "КД")).ToArray());
+        Require(top.TopOrders.Select(o => o.Order.Number).SequenceEqual(new[] { "7", "6", "5", "4", "3" }),
+            "Keep five largest orders");
+        vm.Title = "Новый заказ";
         var pending = new TaskCompletionSource<IReadOnlyList<OrderReport>>();
         service.PendingReport = pending.Task;
         vm.RoleIndex = 2;
         var slow = vm.RoleChange;
-        Require(vm.Busy && !vm.Rows.Any() && service.JournalReads == 1, "Economist skips journal");
+        Require(vm.Busy && vm.Title == "" && !vm.Rows.Any() && service.JournalReads == 1, "Economist skips journal");
         vm.RoleIndex = 1;
         await vm.RoleChange;
         pending.SetResult(data);
@@ -531,6 +537,15 @@ internal static class Program
         });
         Require(original.SequenceEqual(File.ReadAllBytes(path)) && vm.TaskName == "Черновик" &&
             vm.Summary.TotalHours == 0 && !vm.Summary.CanExport, "Revoke export and restore draft");
+        var absent = path + ".denied.xlsx";
+        ReportWorkbook.Save(absent, snapshot, "", true, commit =>
+        {
+            if (vm.CanExport(token)) commit();
+        });
+        Require(!File.Exists(absent), "Revoked export cannot create a new workbook");
+        vm.RoleIndex = 0;
+        await vm.RoleChange;
+        Require(vm.Title == "Новый заказ" && vm.TaskName == "", "Manager draft restored in its own role");
         vm.RoleIndex = -1;
         Require(!vm.Ready && !vm.Rows.Any() && !vm.Items.Any() && !vm.Editable, "Unknown role denied");
         Console.WriteLine("OK: isolated roles, stale report, drafts, revoked Excel replacement.");
