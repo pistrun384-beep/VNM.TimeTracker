@@ -73,11 +73,11 @@ internal static class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
                 await CheckReport(window, vm);
-            vm.RoleIndex = 0;
-            await vm.RoleRefresh;
-            Require(!vm.Summary.CanExport && vm.Summary.Choices.Length == 0, "Clear protected report");
-            vm.RoleIndex = 2;
-            await vm.RoleRefresh;
+                vm.RoleIndex = 0;
+                await vm.RoleRefresh;
+                Require(!vm.Summary.CanExport && vm.Summary.Choices.Length == 0, "Clear protected report");
+                vm.RoleIndex = 2;
+                await vm.RoleRefresh;
                 vm.NavigateCommand.Execute("overview");
                 app.ApplyTheme(!app.Dark);
                 await Layout(window);
@@ -179,6 +179,7 @@ internal static class Program
         IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService
     {
         public bool FailRead { get; set; }
+        public TaskCompletionSource<IReadOnlyList<OrderReport>>? Pending { get; set; }
         public bool FailReport { get; set; }
         public bool FailJournal { get; set; }
         public bool RejectAndClose { get; set; }
@@ -195,7 +196,7 @@ internal static class Program
         public Task<OverviewData> OverviewAsync(UserRole role) => Task.FromResult(OverviewData.FromReports(data));
         public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> numbers) =>
             FailReport ? throw new InvalidOperationException("private detail")
-                : Task.FromResult<IReadOnlyList<OrderReport>>(data);
+                : Pending?.Task ?? Task.FromResult<IReadOnlyList<OrderReport>>(data);
         Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
         Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
             Task.FromResult<IReadOnlyList<WorkType>>([new(1, "КД"), new(2, "Архив")]);
@@ -222,6 +223,15 @@ internal static class Program
     {
         var service = new TestServices(data);
         var vm = new MainViewModel(service, service, service, service, service) { RoleIndex = 2 };
+        service.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loading = vm.RefreshCommand.ExecuteAsync(null);
+        vm.RoleIndex = 1;
+        Require(vm.Busy && vm.Economist && !vm.Available, "Role locked during report read");
+        service.Pending.SetResult(data);
+        await loading;
+        service.Pending = null;
+        vm.RoleIndex = 99;
+        Require(vm.Economist && vm.Message == Access.Denied, "Reject unknown role");
         var s = vm.Summary;
         Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
         await Refresh();

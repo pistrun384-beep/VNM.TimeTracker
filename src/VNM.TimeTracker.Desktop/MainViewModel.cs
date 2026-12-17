@@ -73,7 +73,8 @@ public partial class MainViewModel : ObservableObject
                 journalReady = false;
                 Summary.Invalidate();
             }
-            OnPropertyChanged();
+            OnPropertyChanged(nameof(RoleIndex));
+            OnPropertyChanged(nameof(Role));
             OnPropertyChanged(nameof(WorkspaceLabel));
             UpdateScreen();
             if (reload) RoleRefresh = RunAsync(Selected?.Number);
@@ -160,7 +161,7 @@ public partial class MainViewModel : ObservableObject
     {
         null => "Нет заказа", { IsCompleted: true } => "Закрыт", _ => "Открыт"
     };
-    public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal.Select(r => r.Work).ToArray(), Selected.Number));
+    public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal.Select(r => r.Work), Selected.Number));
     public string Overall => Dashboard.Hours;
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
