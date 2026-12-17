@@ -24,6 +24,31 @@ public class BusinessTests
     }
 
     [Fact]
+    public async Task SnapshotMatchesModelAndCatalog()
+    {
+        await using var db = ProductionContext.FromEnvironment();
+        Assert.False(db.Database.HasPendingModelChanges());
+        var constraints = await db.Database.SqlQueryRaw<string>("""
+            SELECT conname::text AS "Value" FROM pg_constraint
+            WHERE connamespace = 'public'::regnamespace
+              AND (contype = 'p' OR (contype = 'f' AND confdeltype = 'r'))
+            """).ToListAsync();
+        var indexes = await db.Database.SqlQueryRaw<string>("""
+            SELECT indexname::text AS "Value" FROM pg_indexes WHERE schemaname = 'public'
+            """).ToListAsync();
+        foreach (var entity in db.Model.GetEntityTypes())
+        {
+            Assert.Contains(entity.FindPrimaryKey()!.GetName()!, constraints);
+            foreach (var fk in entity.GetForeignKeys()) Assert.Contains(fk.GetConstraintName()!, constraints);
+            foreach (var index in entity.GetIndexes()) Assert.Contains(index.GetDatabaseName()!, indexes);
+        }
+        Assert.Equal("numeric(10,2)", await db.Database.SqlQueryRaw<string>("""
+            SELECT format_type(atttypid, atttypmod) AS "Value" FROM pg_attribute
+            WHERE attrelid = 'public."Work"'::regclass AND attname = 'Hours'
+            """).SingleAsync());
+    }
+
+    [Fact]
     public async Task InvalidOrdersAreRejected()
     {
         foreach (var order in new[] { OrderData with { Number = " " }, OrderData with { Number = number + " " },
