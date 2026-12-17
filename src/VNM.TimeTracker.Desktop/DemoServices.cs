@@ -46,6 +46,9 @@ internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeServi
 
     public Task CreateAsync(Order order)
     {
+        if (order.IsCompleted || string.IsNullOrWhiteSpace(order.Number) || order.Number != order.Number.Trim()
+            || string.IsNullOrWhiteSpace(order.Name) || string.IsNullOrWhiteSpace(order.Designation))
+            throw new ArgumentException();
         if (orders.Any(o => o.Number == order.Number))
             throw new InvalidOperationException();
         orders.Add(order);
@@ -64,6 +67,13 @@ internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeServi
 
     public Task AddAsync(Work work)
     {
+        if (work.Id != 0 || string.IsNullOrWhiteSpace(work.Name) || !Enum.IsDefined(work.State)
+            || work.Hours < 0 || work.Hours > 99999999.99m || decimal.Round(work.Hours, 2) != work.Hours
+            || (work.State == WorkState.Completed && work.Hours == 0) || work.Finished < work.Started
+            || (work.State is WorkState.Completed or WorkState.Cancelled && work.Finished == null)
+            || !employees.Any(e => e.Id == work.EmployeeId && e.IsActive && e.Role == UserRole.Engineer)
+            || !types.Any(t => t.Id == work.WorkTypeId))
+            throw new ArgumentException();
         OpenOrder(work.OrderNumber);
         works.Add(work with { Id = works.Count + 1 });
         return Task.CompletedTask;
