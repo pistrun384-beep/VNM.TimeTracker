@@ -13,7 +13,11 @@ if (args is ["--local"])
         throw new InvalidOperationException("Invalid local configuration.");
     Console.Write("PostgreSQL password for postgres: ");
     var password = new System.Text.StringBuilder();
-    while (true)
+    if (Console.IsInputRedirected)
+    {
+        password.Append(Console.ReadLine() ?? throw new InvalidOperationException("Missing password input."));
+    }
+    else while (true)
     {
         var key = Console.ReadKey(true);
         if (key.Key == ConsoleKey.Enter) break;
