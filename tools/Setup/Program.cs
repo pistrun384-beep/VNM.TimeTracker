@@ -58,12 +58,17 @@ if (args[0] == "--verify")
     var reader = new PostgresServices();
     var orders = await reader.ListAsync();
     var works = await reader.ListAsync("1");
+    var employees = await ((IEmployeeService)reader).ListAsync();
+    var workTypes = await ((IWorkTypeService)reader).ListAsync();
     var saved = await reader.BuildAsync(["1", "2"]);
     if (!orders.Any(o => o.Number == "1" && o.IsCompleted) || works.Count != 4 ||
         saved.Count != 2 || saved[0].Rows.Count != 3 || saved[0].TotalHours != 88m ||
-        saved[1].TotalHours != 0m || saved[0].Rows.Any(r => string.IsNullOrWhiteSpace(r.EmployeeName)))
-        throw new InvalidOperationException("Persistence check failed.");
-    Console.WriteLine("OK: new process read closed order 1, three completed works, 88 hours.");
+        saved[1].TotalHours != 0m || saved[0].Rows.Any(r => string.IsNullOrWhiteSpace(r.EmployeeName)) ||
+        employees.Count != 3 || employees.All(e => e.Role != UserRole.Engineer) ||
+        employees.Any(e => !e.IsActive) || workTypes.Count != 2 ||
+        workTypes.Any(t => t.Id <= 0 || string.IsNullOrWhiteSpace(t.Name)))
+        throw new InvalidOperationException("Persistence or directory check failed.");
+    Console.WriteLine("OK: new process read orders, employees, work types and 88 hours.");
     return;
 }
 
