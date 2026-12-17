@@ -4,7 +4,7 @@ using VNM.TimeTracker.Domain;
 
 namespace VNM.TimeTracker.Infrastructure;
 
-public sealed class PostgresServices : IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService
+public sealed class PostgresServices : IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService, IRoleQueries
 {
     private static ProductionContext Open() => ProductionContext.FromEnvironment();
 
@@ -85,23 +85,16 @@ public sealed class PostgresServices : IOrderService, IWorkService, IEmployeeSer
         await tx.CommitAsync();
     }
 
-    public async Task<OverviewData> OverviewAsync(UserRole role)
+    public async Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role)
     {
         Access.Demand(role, Operation.Overview);
-        await using var db = Open();
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
-        var done = db.Set<Work>().Where(w => w.State == WorkState.Completed);
-        var orders = await db.Set<Order>().Select(o => new OrderTotal(o,
-            done.Where(w => w.OrderNumber == o.Number).Sum(w => w.Hours))).ToArrayAsync();
-        var types = await (from w in done
-                           join t in db.Set<WorkType>() on w.WorkTypeId equals t.Id
-                           group w by t.Name into g
-                           select new TypeTotal(g.Key, g.Sum(w => w.Hours))).ToArrayAsync();
-        var latest = await done.OrderByDescending(w => w.Finished).ThenByDescending(w => w.Id)
-            .Take(5).Select(w => new RecentWork(w.OrderNumber, w.Name, w.Finished, w.Hours)).ToArrayAsync();
-        var count = await done.CountAsync();
-        await tx.CommitAsync();
-        return new(orders, count, types, latest);
+        await using var db = ProductionContext.FromEnvironment();
+        return await (from w in db.Set<Work>()
+                      join t in db.Set<WorkType>() on w.WorkTypeId equals t.Id
+                      where w.State == WorkState.Completed
+                      orderby w.Id
+                      select new OverviewWork(w.Id, w.OrderNumber, w.Name, w.Finished, w.Hours, t.Name))
+            .ToListAsync();
     }
 
     public async Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> orderNumbers)

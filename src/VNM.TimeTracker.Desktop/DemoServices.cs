@@ -3,7 +3,7 @@ using VNM.TimeTracker.Domain;
 
 namespace VNM.TimeTracker.Desktop;
 
-internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService
+internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService, IRoleQueries
 {
     private readonly Employee[] employees =
     [
@@ -18,10 +18,12 @@ internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeServi
     Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
         Task.FromResult<IReadOnlyList<WorkType>>(types);
 
-    public Task<OverviewData> OverviewAsync(UserRole role)
+    public Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role)
     {
         Access.Demand(role, Operation.Overview);
-        return Task.FromResult(OverviewData.FromReports(Project(orders.Select(o => o.Number).ToArray())));
+        return Task.FromResult<IReadOnlyList<OverviewWork>>(works.Where(w => w.State == WorkState.Completed)
+            .Select(w => new OverviewWork(w.Id, w.OrderNumber, w.Name, w.Finished, w.Hours,
+                types.Single(t => t.Id == w.WorkTypeId).Name)).ToArray());
     }
 
     public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> orderNumbers)

@@ -8,6 +8,8 @@ namespace VNM.TimeTracker.Desktop;
 
 public partial class MainViewModel : ObservableObject
 {
+    private const string PeriodWarning = "Дата начала периода не может быть позже даты окончания.";
+
     private readonly IOrderService orders;
     private readonly IWorkService works;
 
@@ -16,18 +18,44 @@ public partial class MainViewModel : ObservableObject
     private readonly IReportService reports;
 
     public MainViewModel(IOrderService orders, IWorkService works, IEmployeeService employees,
-        IWorkTypeService workTypes, IReportService reports)
+        IWorkTypeService workTypes, IReportService reports, IRoleQueries queries)
     {
         this.orders = orders;
         this.works = works;
         this.employees = employees;
         this.workTypes = workTypes;
         this.reports = reports;
+        this.queries = queries;
         Summary.SelectionChanged += UpdateJournal;
+        bool invalidPeriod = false;
+        Summary.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ReportSelection.InvalidPeriod) || invalidPeriod == Summary.InvalidPeriod)
+                return;
+            invalidPeriod = Summary.InvalidPeriod;
+            if (invalidPeriod && Economist)
+            {
+                SuccessNotice = false;
+                Message = PeriodWarning;
+            }
+            else if (Message == PeriodWarning) Message = "";
+        };
     }
 
     private IReadOnlyList<ReportRow> journal = [];
     private bool journalReady;
+    private bool journalLoading;
+    private long journalVersion;
+    private long viewVersion;
+    private readonly IRoleQueries queries;
+    private IReadOnlyList<OverviewWork> overviewRows = [];
+    private long roleVersion;
+    public long RoleVersion => roleVersion;
+    public Task RoleChange { get; private set; } = Task.CompletedTask;
+    public bool CanExport(long version) => version == roleVersion && Access.Allows(Role, Operation.Export) && Ready && Summary.CanExport;
+
+    private const string Denied = Access.Denied;
+    public UserRole Role => (UserRole)RoleIndex;
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
     [ObservableProperty] private Employee? executor;
@@ -36,8 +64,10 @@ public partial class MainViewModel : ObservableObject
     public string DirectoryHint => Engineers.Length == 0 ? "Нет активных инженеров. Обновите справочник."
         : Types.Length == 0 ? "Нет типов работ. Обновите справочник."
         : Executor == null ? "Выберите исполнителя."
-        : SelectedType == null ? "Выберите тип работы." : "";
-    public bool CanAdd => Editable && Executor != null && SelectedType != null;
+        : "";
+    public bool CanAdd => Editable && Executor != null && SelectedType != null &&
+        !string.IsNullOrWhiteSpace(TaskName) && !string.IsNullOrWhiteSpace(Hours) &&
+        StateIndex >= 0 && StateIndex < States.Length && Started != null && (!NeedsEnd || Finished != null);
     partial void OnExecutorChanged(Employee? value) => UpdateAssignment();
     partial void OnSelectedTypeChanged(WorkType? value) => UpdateAssignment();
 
@@ -50,47 +80,28 @@ public partial class MainViewModel : ObservableObject
     public string[] Roles { get; } = ["Руководитель", "Инженер", "Экономист"];
     public string[] States { get; } = ["В работе", "Приостановлена", "Завершена", "Отменена"];
 
-    private int roleIndex;
-    public UserRole Role => (UserRole)RoleIndex;
-    public Task RoleRefresh { get; private set; } = Task.CompletedTask;
-    public int RoleIndex
-    {
-        get => roleIndex;
-        set
-        {
-            // The role selector is disabled while a read, write or export is running.
-            if (Busy || roleIndex == value) return;
-            if (!Access.Allows((UserRole)value, Operation.Overview))
-            {
-                Message = Access.Denied;
-                return;
-            }
-            bool reload = Ready && (Economist || value == (int)UserRole.Economist);
-            roleIndex = value;
-            if (reload)
-            {
-                journal = [];
-                journalReady = false;
-                Summary.Invalidate();
-            }
-            OnPropertyChanged(nameof(RoleIndex));
-            OnPropertyChanged(nameof(Role));
-            OnPropertyChanged(nameof(WorkspaceLabel));
-            UpdateScreen();
-            if (reload) RoleRefresh = RunAsync(Selected?.Number);
-        }
-    }
+    [ObservableProperty] private int roleIndex;
     [ObservableProperty] private Order[] items = [];
     [ObservableProperty] private Order? selected;
     [ObservableProperty] private string number = "";
     [ObservableProperty] private string designation = "";
     [ObservableProperty] private string title = "";
-    [ObservableProperty] private string taskName = "";
-    [ObservableProperty] private string hours = "";
-    [ObservableProperty] private int stateIndex = (int)WorkState.Completed;
-    [ObservableProperty] private DateTime? started = DateTime.Today;
-    [ObservableProperty] private DateTime? finished = DateTime.Today;
-    [ObservableProperty] private string message = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private string taskName = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private string hours = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private int stateIndex = (int)WorkState.Completed;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private DateTime? started = DateTime.Today;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd))] private DateTime? finished = DateTime.Today;
+    private string message = "";
+    public string Message
+    {
+        get => message;
+        set
+        {
+            if (value.Length == 0) SuccessNotice = false;
+            // Repeating the same validation message starts a new display interval.
+            if (!SetProperty(ref message, value) && value.Length != 0) OnPropertyChanged();
+        }
+    }
     [ObservableProperty] private bool ready;
     [ObservableProperty] private bool confirming;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Available))] private bool busy;
@@ -139,9 +150,10 @@ public partial class MainViewModel : ObservableObject
     public bool Manager => Access.Allows(Role, Operation.Create);
     public bool Engineer => Access.Allows(Role, Operation.Add);
     public bool Economist => Access.Allows(Role, Operation.Report);
-    public bool ShowSingleOrder => !Economist;
+    public bool ShowSingleOrder => Manager || Engineer;
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
     public string EmptyHint => !Ready ? "Данные недоступны. Нажмите «Обновить»." :
+        !Economist && journalLoading ? "Загрузка журнала…" :
         !Economist && Selected != null && !journalReady ? "Журнал недоступен. Нажмите «Обновить»." :
         Economist ? Summary switch
     {
@@ -161,20 +173,19 @@ public partial class MainViewModel : ObservableObject
     {
         null => "Нет заказа", { IsCompleted: true } => "Закрыт", _ => "Открыт"
     };
-    public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal.Select(r => r.Work), Selected.Number));
+    public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal.Select(r => r.Work).ToArray(), Selected.Number));
     public string Overall => Dashboard.Hours;
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
-    public IEnumerable<object> Rows => Economist
-        ? Summary.CompletedWorks.Select(r => DisplayRow(r.Work, r.EmployeeName, r.DepartmentName, r.WorkTypeName))
-        : journal.Select(r => DisplayRow(r.Work, r.EmployeeName, r.DepartmentName, r.WorkTypeName));
+    public IEnumerable<object> Rows => (Economist ? Summary.CompletedWorks.AsEnumerable() : journal)
+        .Select(r => DisplayRow(r.Work, r.EmployeeName, r.DepartmentName, r.WorkTypeName));
 
     private object DisplayRow(Work w, string employee, string department, string type) => new
     {
         Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
         EmployeeName = employee, Department = department, WorkTypeName = type,
         StateCode = w.State, State = States[(int)w.State], Time = Format(w.Hours),
-        Dates = $"{w.Started:dd.MM.yyyy}  →\n{w.Finished?.ToString("dd.MM.yyyy") ?? "—"}"
+        Dates = $"{w.Started:dd.MM.yyyy} → {w.Finished?.ToString("dd.MM.yyyy") ?? "—"}"
     };
 
     private void UpdateScreen()
@@ -203,11 +214,53 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Rows));
     }
 
-
-    partial void OnMessageChanged(string value)
+    partial void OnRoleIndexChanging(int value)
     {
-        if (value.Length == 0) SuccessNotice = false;
+        if (Engineer) RememberDraft(Selected);
     }
+
+    partial void OnRoleIndexChanged(int value)
+    {
+        bool reload = startedLoading;
+        var number = Selected?.Number ?? retryNumber;
+        roleVersion++;
+        viewVersion++;
+        journalVersion++;
+        Busy = false;
+        Ready = journalReady = journalLoading = false;
+        journal = [];
+        ResetWork();
+        Executor = null;
+        SelectedType = null;
+        Engineers = [];
+        Types = [];
+        Summary.Invalidate();
+        Summary.ResetFiltersCommand.Execute(null);
+        Summary.Load([]);
+        Message = "";
+        OnPropertyChanged(nameof(WorkspaceLabel));
+        UpdateScreen();
+        if (!Enum.IsDefined(Role))
+        {
+            retryNumber = number;
+            Items = [];
+            Selected = null;
+            ApplyOverview([]);
+            SuccessNotice = false;
+            Message = Denied;
+            return;
+        }
+        RoleChange = reload ? RunAsync(number) : Task.CompletedTask;
+    }
+
+    private bool startedLoading;
+
+    partial void OnOverviewChanged(bool value)
+    {
+        viewVersion++;
+        if (Ready) Message = "";
+    }
+
     partial void OnStateIndexChanged(int value) => OnPropertyChanged(nameof(NeedsEnd));
     partial void OnSelectedChanging(Order? oldValue, Order? newValue)
     {
@@ -218,36 +271,65 @@ public partial class MainViewModel : ObservableObject
     {
         if (Busy) return;
         OpenEditor(value);
+        long version = ++journalVersion;
         journalReady = false;
+        journalLoading = value != null && Ready && ShowSingleOrder;
         journal = [];
         UpdateScreen();
-        if (value != null && Ready && !Economist) _ = LoadJournalAsync(value);
+        if (journalLoading && value != null) _ = LoadJournalAsync(value, version);
     }
 
-    private async Task LoadJournalAsync(Order order)
+    private void ApplyOverview(IReadOnlyList<OverviewWork> rows)
     {
-        Busy = true;
+        overviewRows = rows;
+        Dashboard = new DashboardSnapshot(Items, rows);
+        OnPropertyChanged(nameof(Overall));
+    }
+
+    private static bool MatchesJournal(IReadOnlyList<OverviewWork> overview, string number,
+        IReadOnlyList<ReportRow> rows) =>
+        overview.Where(r => r.OrderNumber == number).SequenceEqual(
+            rows.Where(r => r.Work.State == WorkState.Completed)
+                .Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name,
+                    r.Work.Finished, r.Work.Hours, r.WorkTypeName)));
+
+    private async Task LoadJournalAsync(Order order, long version)
+    {
+        long view = viewVersion;
+        // Only the journal is pending. Navigation stays active even on slow connections.
         try
         {
-            var rows = await works.JournalAsync(Role, order.Number);
-            if (Selected == order)
+            var rows = await queries.JournalAsync(Role, order.Number);
+            if (version != journalVersion) return;
+            // Compare unfiltered rows so report filters never affect the dashboard.
+            if (!MatchesJournal(overviewRows, order.Number, rows))
             {
-                journal = rows;
-                journalReady = true;
+                var report = await queries.OverviewAsync(Role);
+                if (version != journalVersion) return;
+                if (!MatchesJournal(report, order.Number, rows))
+                {
+                    rows = await queries.JournalAsync(Role, order.Number);
+                    if (version != journalVersion) return;
+                    if (!MatchesJournal(report, order.Number, rows))
+                        throw new InvalidOperationException("Journal changed during refresh.");
+                }
+                ApplyOverview(report);
             }
+            journal = rows;
+            journalReady = true;
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            Message = "Не удалось загрузить журнал. Нажмите «Обновить».";
+            if (version != journalVersion) return;
+            if (view == viewVersion && InWorkspace && !Economist)
+                Message = error is UnauthorizedAccessException ? Denied : "Не удалось загрузить журнал. Нажмите «Обновить».";
         }
-        finally
-        {
-            OnPropertyChanged(nameof(Editable));
-            OnPropertyChanged(nameof(CanAdd));
-            OnPropertyChanged(nameof(Total));
-            UpdateJournal();
-            Busy = false;
-        }
+
+        journalLoading = false;
+        OnPropertyChanged(nameof(Editable));
+        OnPropertyChanged(nameof(CanAdd));
+        OnPropertyChanged(nameof(Total));
+        UpdateJournal();
     }
 
     private void ResetWork()
@@ -264,6 +346,13 @@ public partial class MainViewModel : ObservableObject
     private async Task<bool> RunAsync(string? number, Func<Task>? save = null, string success = "")
     {
         if (Busy) return false;
+        if (!Enum.IsDefined(Role)) { Message = Denied; return false; }
+        startedLoading = true;
+        long epoch = roleVersion;
+        var role = Role;
+        // A full refresh or save supersedes any pending selection, even for the same order.
+        journalVersion++;
+        journalLoading = false;
         Busy = true;
         SuccessNotice = false;
         Message = "Загрузка…";
@@ -278,9 +367,9 @@ public partial class MainViewModel : ObservableObject
                 try
                 {
                     await save();
+                    if (epoch != roleVersion) return false;
                     saved = true;
                 }
-                catch (UnauthorizedAccessException) { rejection = Access.Denied; }
                 catch (ArgumentException)
                 {
                     rejection = "Проверьте поля формы, исполнителя и тип работы.";
@@ -294,21 +383,50 @@ public partial class MainViewModel : ObservableObject
                 failure = readError;
             }
 
-            var list = (await orders.ListAsync(Role)).ToArray();
-            var staff = (await employees.ListAsync()).Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
-            var types = (await workTypes.ListAsync()).ToArray();
-            const string reportError = "Не удалось сформировать отчёт. Нажмите «Обновить».";
-            failure = reportError;
-            var report = Economist ? await reports.BuildAsync(Role, list.Select(o => o.Number).ToArray()) : null;
-            var overviewData = report == null ? await reports.OverviewAsync(Role) : OverviewData.FromReports(report);
-            failure = readError;
+            if (epoch != roleVersion) return false;
+            var list = (await orders.ListAsync(role)).ToArray();
+            if (epoch != roleVersion) return false;
+            var overview = await queries.OverviewAsync(role);
+            if (epoch != roleVersion) return false;
             var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
-            failure = "Не удалось загрузить журнал. Нажмите «Обновить».";
-            journal = Economist || current == null ? [] : await works.JournalAsync(Role, current.Number);
-            journalReady = !Economist && current != null;
+            Employee[] staff = [];
+            WorkType[] types = [];
+            if (role == UserRole.Engineer)
+            {
+                staff = (await employees.ListAsync()).Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
+                if (epoch != roleVersion) return false;
+                types = (await workTypes.ListAsync()).ToArray();
+                if (epoch != roleVersion) return false;
+            }
+
+            IReadOnlyList<ReportRow> entries = [];
+            if (role == UserRole.Economist)
+            {
+                Items = list;
+                ApplyOverview(overview);
+                failure = "Не удалось сформировать отчёт. Нажмите «Обновить».";
+                var report = await reports.BuildAsync(role, list.Select(o => o.Number).ToArray());
+                if (epoch != roleVersion) return false;
+                Summary.Load(report.Select(r => r with { Rows = r.Rows.ToArray() }));
+            }
+            else if (current != null)
+            {
+                failure = "Не удалось загрузить журнал. Нажмите «Обновить».";
+                entries = await queries.JournalAsync(role, current.Number);
+                if (epoch != roleVersion) return false;
+                if (!MatchesJournal(overview, current.Number, entries))
+                {
+                    overview = await queries.OverviewAsync(role);
+                    if (epoch != roleVersion) return false;
+                    if (!MatchesJournal(overview, current.Number, entries))
+                        throw new InvalidOperationException("Journal changed during refresh.");
+                }
+            }
+            journal = entries;
+            journalReady = current != null && ShowSingleOrder;
 
             // Changing ItemsSource can clear two-way ComboBox selections synchronously.
-            RememberDraft(Selected);
+            if (Ready) RememberDraft(Selected);
             Engineers = staff;
             Types = types;
             Items = list;
@@ -316,9 +434,7 @@ public partial class MainViewModel : ObservableObject
             OpenEditor(current);
             retryNumber = null;
             if (saved && HighlightedOrder == null) ClearFilters();
-            failure = reportError;
-            Dashboard = new DashboardSnapshot(overviewData);
-            if (report != null) Summary.Load(report);
+            if (!Economist) ApplyOverview(overview);
             Ready = true;
             UpdateScreen();
             SyncLabel = $"Обновлено в {DateTime.Now:HH:mm:ss}";
@@ -326,17 +442,22 @@ public partial class MainViewModel : ObservableObject
             Message = rejection ?? success;
             return rejection == null;
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            if (epoch != roleVersion) return false;
+            if (error is UnauthorizedAccessException) failure = Denied;
             SyncLabel = "Данные недоступны";
+            if (Ready) RememberDraft(Selected);
             Ready = false;
             retryNumber = saved ? number : Selected?.Number ?? retryNumber;
-            RememberDraft(Selected);
             journalReady = false;
             journal = [];
-            Dashboard = new DashboardSnapshot(OverviewData.Empty);
+            if (!Economist || failure == readError)
+            {
+                Items = [];
+                ApplyOverview([]);
+            }
             Summary.Invalidate();
-            Items = [];
             Selected = null;
             OpenEditor(null);
             UpdateScreen();
@@ -344,7 +465,7 @@ public partial class MainViewModel : ObservableObject
                 rejection != null ? $"{rejection} {failure}" : failure;
             return saved;
         }
-        finally { Busy = false; }
+        finally { if (epoch == roleVersion) Busy = false; }
     }
 
     [RelayCommand]
@@ -369,7 +490,7 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Confirm() => Confirming = Access.Allows(Role, Operation.Close) && Editable;
+    private void Confirm() => Confirming = Manager && Editable;
 
     [RelayCommand]
     private void Cancel() => Confirming = false;
@@ -377,7 +498,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task CloseAsync()
     {
-        if (!Access.Allows(Role, Operation.Close) || !Editable || !Confirming || Selected is not { } order) return;
+        if (!Manager || !Editable || !Confirming || Selected is not { } order) return;
         await RunAsync(order.Number, () => orders.CompleteAsync(Role, order.Number), "Заказ закрыт.");
     }
 

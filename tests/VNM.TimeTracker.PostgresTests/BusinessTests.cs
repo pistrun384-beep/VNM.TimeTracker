@@ -7,7 +7,7 @@ using Xunit;
 
 namespace VNM.TimeTracker.PostgresTests;
 
-public class BusinessTests
+public partial class BusinessTests
 {
     private readonly PostgresServices service = new();
     private readonly string number = Guid.NewGuid().ToString("N");
@@ -183,7 +183,7 @@ public class BusinessTests
                 continue;
             }
             var overview = await service.OverviewAsync(role);
-            Assert.Equal(1.25m, Assert.Single(overview.Orders, o => o.Order.Number == number).TotalHours);
+            Assert.Equal(1.25m, Assert.Single(overview, w => w.OrderNumber == number).Hours);
             Assert.Contains(await service.ListAsync(role), o => o.Number == number);
         }
         var orders = await service.ListAsync(UserRole.Manager);

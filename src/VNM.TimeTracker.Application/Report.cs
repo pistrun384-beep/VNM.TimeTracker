@@ -11,7 +11,6 @@ public interface IOrderService
 public interface IWorkService
 {
     Task AddAsync(UserRole role, Work work);
-    Task<IReadOnlyList<ReportRow>> JournalAsync(UserRole role, string orderNumber);
 }
 
 public static class Report

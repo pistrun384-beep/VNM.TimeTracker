@@ -4,6 +4,9 @@ using System.Xml.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Application;
@@ -41,6 +44,7 @@ internal static class Program
                 vm.NavigateCommand.Execute("workspace");
                 await Layout(window);
                 Require(Text(window).Contains("Новый заказ"), "Manager page");
+                await CheckDuplicateNotice(window, vm);
                 vm.Number = "T-2";
                 vm.Designation = "КД";
                 vm.Title = "Второй заказ";
@@ -50,7 +54,9 @@ internal static class Program
                 await Layout(window);
                 Require(Text(window).Contains("Исполнитель"), "Engineer page");
                 vm.Executor = vm.Engineers.Last();
+                Require(!vm.CanAdd && !Text(window).Contains("Выберите тип работы."), "No type reminder");
                 vm.SelectedType = vm.Types.Last();
+                Require(!vm.CanAdd, "Incomplete work cannot be submitted");
                 vm.TaskName = "Проверка чертежей";
                 vm.Started = vm.Finished = new DateTime(2026, 12, 12);
                 vm.Hours = "2,5";
@@ -72,12 +78,9 @@ internal static class Program
                 vm.RoleIndex = 2;
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
+                await CheckDates(window, app);
+                await CheckReportLayout(window, vm, app);
                 await CheckReport(window, vm);
-                vm.RoleIndex = 0;
-                await vm.RoleRefresh;
-                Require(!vm.Summary.CanExport && vm.Summary.Choices.Length == 0, "Clear protected report");
-                vm.RoleIndex = 2;
-                await vm.RoleRefresh;
                 vm.NavigateCommand.Execute("overview");
                 app.ApplyTheme(!app.Dark);
                 await Layout(window);
@@ -97,6 +100,268 @@ internal static class Program
         return app.Run();
     }
 
+    private static async Task CheckDuplicateNotice(MainWindow window, MainViewModel vm)
+    {
+        var list = (ListBox)window.FindName("OrderList");
+        var notice = (Border)window.FindName("Notice");
+        var journal = (DataGrid)window.FindName("Journal");
+        Point Position(FrameworkElement element) => element.TranslatePoint(new Point(), window);
+        var left = Position(list);
+        var right = Position(journal);
+        bool Stable() => Position(list) == left && Position(journal) == right;
+        vm.Number = "1";
+        vm.Title = "Проверка";
+        vm.Designation = "КД";
+        await vm.CreateCommand.ExecuteAsync(null);
+        await Layout(window);
+        Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(), "Duplicate overlay");
+        vm.DismissCommand.Execute(null);
+        await Layout(window);
+        Require(!notice.IsVisible && Stable(), "Dismiss overlay without moving form");
+        await vm.CreateCommand.ExecuteAsync(null);
+        await Task.Delay(500);
+        await Layout(window);
+        Require(notice.IsVisible && notice.Opacity > .99 && Stable(), "Visible duplicate notice");
+        await Task.Delay(2500);
+        await vm.CreateCommand.ExecuteAsync(null);
+        await Task.Delay(4800);
+        await Layout(window);
+        Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(),
+            "Identical warning restarts the timer");
+        vm.Title = "";
+        await vm.CreateCommand.ExecuteAsync(null);
+        await Task.Delay(4800);
+        await Layout(window);
+        Require(notice.IsVisible && vm.Message.Contains("Заполните") && Stable(),
+            "Older timer cannot hide a new warning");
+        await Task.Delay(3400);
+        await Layout(window);
+        Require(!notice.IsVisible && vm.Message == "" && Stable() && vm.Number == "1",
+            "Auto-dismiss validation without layout or form changes");
+        Console.WriteLine("OK: duplicate overlay, stable list and journal, manual and automatic dismissal.");
+    }
+
+    private static async Task CheckDates(MainWindow window, App app)
+    {
+        var picker = (DatePicker)window.FindName("ReportFrom");
+        for (int i = 0; i < 2; i++)
+        {
+            app.ApplyTheme(!app.Dark);
+            await Layout(window);
+            var editor = (TextBox)picker.Template.FindName("PART_TextBox", picker);
+            var hint = (TextBlock)editor.Template.FindName("Hint", editor);
+            var host = (ScrollViewer)editor.Template.FindName("PART_ContentHost", editor);
+            bool Centered(FrameworkElement part) =>
+                Math.Abs(part.TranslatePoint(new Point(0, part.ActualHeight / 2), picker).Y -
+                    picker.ActualHeight / 2) <= 1;
+            Require(hint.IsVisible && Centered(hint) && hint.ActualWidth >= hint.DesiredSize.Width,
+                "Empty date alignment");
+            picker.SelectedDate = new DateTime(2026, 12, 10);
+            await Layout(window);
+            Require(!hint.IsVisible && editor.Text == "10.12.2026" && Centered(host) &&
+                host.ExtentWidth <= host.ViewportWidth + 1, "Selected date alignment");
+            var button = (Button)picker.Template.FindName("PART_Button", picker);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Layout(window);
+            Require(picker.IsDropDownOpen, "Calendar button");
+            var popup = (System.Windows.Controls.Primitives.Popup)picker.Template.FindName("PART_Popup", picker);
+            var calendar = (Calendar)popup.Child;
+            var panel = (Control)calendar.Template.FindName("PART_CalendarItem", calendar);
+            Grid View(string name) => (Grid)panel.Template.FindName(name, panel);
+            async Task Click(string name)
+            {
+                var control = (Button)panel.Template.FindName(name, panel);
+                control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Layout(window);
+            }
+            var days = View("PART_MonthView");
+            Require(days.IsVisible && days.ActualWidth >= 280 && days.Children.Count == 49, "Calendar layout");
+            foreach (double scale in new[] { 1.25, 1.5 })
+                CheckCalendarScale(calendar, scale);
+            await Click("PART_NextButton");
+            Require(calendar.DisplayDate.Month == 1 && calendar.DisplayDate.Year == 2027, "Next month");
+            await Click("PART_PreviousButton");
+            Require(calendar.DisplayDate.Month == 12 && calendar.DisplayDate.Year == 2026, "Previous month");
+            await Click("PART_HeaderButton");
+            Require(calendar.DisplayMode == CalendarMode.Year && View("PART_YearView").IsVisible, "Month grid");
+            await Click("PART_HeaderButton");
+            Require(calendar.DisplayMode == CalendarMode.Decade, "Year grid");
+            calendar.DisplayMode = CalendarMode.Month;
+            await Layout(window);
+            var day = days.Children.OfType<System.Windows.Controls.Primitives.CalendarDayButton>()
+                .Single(d => d.DataContext is DateTime date && date == new DateTime(2026, 12, 18));
+            day.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Layout(window);
+            Require(picker.SelectedDate == new DateTime(2026, 12, 18) && editor.Text == "18.12.2026",
+                "Selected calendar day");
+            Console.WriteLine("OK: calendar grid, navigation and date selection.");
+            picker.IsDropDownOpen = false;
+            picker.SelectedDate = null;
+            ((Button)window.FindName("ThemeSwitch")).Focus();
+            await Layout(window);
+        }
+        Console.WriteLine("OK: date placeholders, selected text and calendar in both themes.");
+    }
+
+    private static void CheckCalendarScale(Calendar source, double scale)
+    {
+        // Render a detached copy at target DPI without changing the Windows runner settings.
+        var calendar = new Calendar
+        {
+            Style = source.Style, Language = source.Language, FirstDayOfWeek = source.FirstDayOfWeek,
+            DisplayDate = source.DisplayDate, SelectedDate = source.SelectedDate,
+            UseLayoutRounding = true
+        };
+        VisualTreeHelper.SetRootDpi(calendar, new DpiScale(scale, scale));
+        calendar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        calendar.Arrange(new Rect(calendar.DesiredSize));
+        calendar.UpdateLayout();
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            (int)Math.Ceiling(calendar.ActualWidth * scale), (int)Math.Ceiling(calendar.ActualHeight * scale),
+            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(calendar);
+        var panel = (Control)calendar.Template.FindName("PART_CalendarItem", calendar);
+        var days = (Grid)panel.Template.FindName("PART_MonthView", panel);
+        var cells = days.Children.OfType<System.Windows.Controls.Primitives.CalendarDayButton>().ToArray();
+        Require(cells.Length == 42 && cells.All(c => c.ActualWidth >= 38 && c.ActualHeight >= 38),
+            "Calendar day sizes");
+        var bounds = cells.Select(c => new Rect(c.TranslatePoint(new Point(), calendar), c.RenderSize)).ToArray();
+        Require(bounds.All(b => b.Left >= 0 && b.Top >= 0 && b.Right <= calendar.ActualWidth &&
+            b.Bottom <= calendar.ActualHeight), "Calendar cells inside popup");
+        var header = (Button)panel.Template.FindName("PART_HeaderButton", panel);
+        var label = new TextBlock { Text = header.Content.ToString(), FontFamily = header.FontFamily,
+            FontSize = header.FontSize, FontWeight = header.FontWeight };
+        label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Require(label.DesiredSize.Width <= header.ActualWidth - header.Padding.Left - header.Padding.Right,
+            "Calendar month title fits");
+        Console.WriteLine($"OK: calendar at {scale * 100}% ({bitmap.PixelWidth}x{bitmap.PixelHeight}).");
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : FrameworkElement
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T element) yield return element;
+            foreach (var nested in Descendants<T>(child)) yield return nested;
+        }
+    }
+
+    private static async Task CheckReportLayout(MainWindow window, MainViewModel vm, App app)
+    {
+        var summary = vm.Summary;
+        var original = summary.Snapshot();
+        var sample = original.First().Rows.First();
+        var end = new DateTime(2026, 12, 18);
+        var start = DateOnly.FromDateTime(end.AddDays(-1));
+        ReportRow Row(int id, decimal hours) => sample with
+        {
+            Work = sample.Work with { Id = id, Hours = hours, Started = start,
+                Finished = id == 1 ? start : start.AddDays(1) }
+        };
+        summary.Load([new OrderReport(original.First().Order, [Row(1, 10), Row(2, 20), Row(3, 64)], 94)]);
+        var scroll = (ScrollViewer)window.FindName("WorkspaceScroll");
+        var table = (DataGrid)window.FindName("Journal");
+        var controls = new[] { "ReportQuery", "ReportFrom", "ReportTo", "ReportReset" }
+            .Select(name => (FrameworkElement)window.FindName(name)).ToArray();
+        Rect[] Positions() => controls.Select(c => new Rect(c.TranslatePoint(new Point(), window), c.RenderSize)).ToArray();
+        async Task Filter(int offset)
+        {
+            summary.ToDate = end.AddDays(offset);
+            await Layout(window);
+            Require(summary.RowCount == (offset == 0 ? 3 : 1) &&
+                summary.TotalHours == (offset == 0 ? 94m : 10m), "Report boundary totals");
+        }
+
+        // Recreate the previous Auto layout at the exact scrollbar threshold.
+        window.Width = 1240;
+        window.Height = 820;
+        scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        await Filter(-1);
+        double shortHeight = scroll.ExtentHeight;
+        await Filter(0);
+        window.Height += (shortHeight + scroll.ExtentHeight) / 2 - scroll.ViewportHeight;
+        await Layout(window);
+        var before = Positions();
+        await Filter(-1);
+        Console.WriteLine($"Auto layout search width: {before[0].Width} -> {Positions()[0].Width}");
+        scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Visible;
+        await Layout(window);
+        Require(!table.CanUserResizeColumns && table.Columns.All(c => !c.CanUserResize) &&
+            table.EnableRowVirtualization, "Fixed separators and virtualized rows");
+
+        var bar = Descendants<ScrollBar>(scroll).First(b => b.TemplatedParent == scroll &&
+            b.Orientation == Orientation.Vertical);
+        Require(bar.Template.FindName("Rail", bar) != null, "Workspace scrollbar template");
+        var check = Descendants<CheckBox>(scroll).First(c => c.IsVisible);
+        var mark = (FrameworkElement)check.Template.FindName("Mark", check);
+        Require(check.IsChecked == true && mark.IsVisible, "Checked order");
+        check.Focus();
+        foreach (var keyEvent in new[] { Keyboard.KeyDownEvent, Keyboard.KeyUpEvent })
+            check.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(check)!,
+                Environment.TickCount, Key.Space) { RoutedEvent = keyEvent });
+        await Layout(window);
+        Require(summary.SelectedCount == 0 && !mark.IsVisible, "Space toggles order");
+        summary.SelectAllCommand.Execute(null);
+        controls[0].Focus();
+        scroll.ScrollToTop();
+        await Layout(window);
+        Require(mark.IsVisible && summary.SelectedCount == 1, "Restore checked order");
+        Console.WriteLine("OK: scrollbar template and Space toggling checkboxes.");
+        var gif = new GifBitmapEncoder();
+        void Capture()
+        {
+            var root = (FrameworkElement)window.Content;
+            var bitmap = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight,
+                96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            var meta = new BitmapMetadata("gif");
+            meta.SetQuery("/grctlext/Delay", (ushort)120);
+            gif.Frames.Add(BitmapFrame.Create(bitmap, null, meta, null));
+        }
+        foreach (var size in new[] { "window", "minimum", "maximized" })
+        {
+            if (size == "minimum") { window.Width = window.MinWidth; window.Height = window.MinHeight; }
+            if (size == "maximized") window.WindowState = WindowState.Maximized;
+            for (int theme = 0; theme < 2; theme++)
+            {
+                app.ApplyTheme(!app.Dark);
+                await Filter(0);
+                var stable = Positions();
+                foreach (int offset in new[] { 0, -1, 0 })
+                {
+                    await Filter(offset);
+                    Require(Positions().SequenceEqual(stable), "Stable filters " + size);
+                    if (size == "window") Capture();
+                }
+                Require(Text(table).Contains("17.12.2026 → 18.12.2026"), "Single line dates");
+                var period = Descendants<TextBlock>(table).First(t => t.Text == "17.12.2026 → 18.12.2026");
+                var probe = new TextBlock { Text = period.Text, FontSize = period.FontSize, FontFamily = period.FontFamily };
+                probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Require(period.TextWrapping == TextWrapping.NoWrap && period.ActualWidth + 1 >= probe.DesiredSize.Width,
+                    "Unclipped period");
+                summary.Query = "нет такой работы";
+                await Layout(window);
+                Require(summary.RowCount == 0 && Positions().SequenceEqual(stable), "Stable empty report");
+                summary.FromDate = end.AddDays(1);
+                await Layout(window);
+                Require(summary.InvalidPeriod && Positions().SequenceEqual(stable), "Stable invalid period");
+                summary.ResetFiltersCommand.Execute(null);
+                await Layout(window);
+                Require(Positions().SequenceEqual(stable), "Stable reset");
+            }
+        }
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string folder)
+        {
+            using var output = File.Create(Path.Combine(folder, "report-dates.gif"));
+            gif.Save(output);
+        }
+        window.WindowState = WindowState.Normal;
+        summary.Load(original);
+        await Layout(window);
+        Console.WriteLine("OK: 94 / 10 / 94, stable filters, both themes, three window sizes.");
+    }
+
     private static async Task CheckReport(MainWindow window, MainViewModel vm)
     {
         var summary = vm.Summary;
@@ -113,16 +378,26 @@ internal static class Program
         Require(Field("ReportTotal") == "0 ч" && Field("ReportRows") == "0", "Valid empty period");
         summary.Query = "ЧЕРТЕЖЕЙ";
         Require(summary.TotalHours == 2.5m, "Case-insensitive work filter");
+        var journal = (DataGrid)window.FindName("Journal");
+        var top = journal.TranslatePoint(new Point(), window).Y;
         summary.ToDate = day.AddDays(-1);
         Require(summary.InvalidPeriod && !summary.CanExport, "Reversed period");
         await Layout(window);
+        Rect Bounds(string name)
+        {
+            var control = (FrameworkElement)window.FindName(name);
+            return new Rect(control.TranslatePoint(new Point(), window), control.RenderSize);
+        }
+        Require(!Bounds("ExportButton").IntersectsWith(Bounds("Notice")), "Notice leaves export accessible");
+        Require(vm.Message.Contains("Дата начала") && journal.TranslatePoint(new Point(), window).Y == top,
+            "Period warning without layout shift");
         Require(Field("ReportTotal") == "—" && Field("ReportRows") == "—", "Invalid period placeholders");
         int updates = 0;
         void CountUpdate() => updates++;
         summary.SelectionChanged += CountUpdate;
         summary.ResetFiltersCommand.Execute(null);
         summary.SelectionChanged -= CountUpdate;
-        Require(updates == 1, "Single reset update");
+        Require(updates == 1 && vm.Message == "", "Single reset clears period warning");
         summary.Query = "   ";
         Require(summary.HasFilters && summary.RowCount == 4, "Whitespace can be cleared");
         summary.ResetFiltersCommand.Execute(null);
@@ -151,15 +426,18 @@ internal static class Program
             }
             ReportWorkbook.Save(UserRole.Economist, path, summary.Snapshot(), summary.FilterLabel, true);
             CheckWorkbook(path, 2, 4, 90.5m, true, summary.FilterLabel);
+            await CheckRoleIsolation(summary.Snapshot(), path);
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
             await CheckSearch(window, summary.Snapshot()[0]);
+            await CheckNavigation(window, summary.Snapshot());
 
-            summary.Query = vm.Executor!.FullName;
+            var employeeName = summary.CompletedWorks.Single(r => r.Work.OrderNumber == "T-2").EmployeeName;
+            summary.Query = employeeName;
             summary.SelectOnly("T-2");
             Require(!summary.HasFilters && summary.SelectedCount == 1, "Drilldown clears filters");
             summary.SelectAllCommand.Execute(null);
-            summary.Query = vm.Executor.FullName;
+            summary.Query = employeeName;
             Require(summary.RowCount == 1 && summary.TotalHours == 2.5m, "Employee filter");
             var snapshot = summary.Snapshot();
             ReportWorkbook.Save(UserRole.Economist, path, snapshot, summary.FilterLabel, false);
@@ -176,12 +454,27 @@ internal static class Program
     }
 
     private sealed class TestServices(OrderReport[] data) :
-        IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService
+        IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService, IRoleQueries
     {
+        public Task<IReadOnlyList<OrderReport>>? PendingReport { get; set; }
+        public int ReportReads { get; private set; }
+        public int JournalReads { get; private set; }
+        public Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role) =>
+            Task.FromResult<IReadOnlyList<OverviewWork>>(data.SelectMany(o => o.Rows)
+                .Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name,
+                    r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray());
+
+        public async Task<IReadOnlyList<ReportRow>> JournalAsync(UserRole role, string number)
+        {
+            JournalReads++;
+            var works = await ListAsync(number);
+            return works.Select(w => data.Single(o => o.Order.Number == number).Rows.Single(r => r.Work == w)).ToArray();
+        }
+
         public bool FailRead { get; set; }
-        public TaskCompletionSource<IReadOnlyList<OrderReport>>? Pending { get; set; }
         public bool FailReport { get; set; }
         public bool FailJournal { get; set; }
+        public Task<IReadOnlyList<Work>>? PendingJournal { get; set; }
         public bool RejectAndClose { get; set; }
         public int Writes { get; private set; }
         public Employee[] Staff { get; set; } =
@@ -193,17 +486,19 @@ internal static class Program
         public Task<IReadOnlyList<Order>> ListAsync(UserRole role) => FailRead
             ? throw new IOException("private detail")
             : Task.FromResult<IReadOnlyList<Order>>(data.Select(r => r.Order).ToArray());
-        public Task<OverviewData> OverviewAsync(UserRole role) => Task.FromResult(OverviewData.FromReports(data));
-        public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> numbers) =>
-            FailReport ? throw new InvalidOperationException("private detail")
-                : Pending?.Task ?? Task.FromResult<IReadOnlyList<OrderReport>>(data);
+        public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> numbers)
+        {
+            ReportReads++;
+            return PendingReport ?? (FailReport ? throw new InvalidOperationException("private detail")
+                : Task.FromResult<IReadOnlyList<OrderReport>>(data));
+        }
         Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
         Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
             Task.FromResult<IReadOnlyList<WorkType>>([new(1, "КД"), new(2, "Архив")]);
-        public Task<IReadOnlyList<ReportRow>> JournalAsync(UserRole role, string number) => FailJournal
+        public Task<IReadOnlyList<Work>> ListAsync(string number) => PendingJournal ?? (FailJournal
             ? throw new IOException("private detail")
-            : Task.FromResult<IReadOnlyList<ReportRow>>(data.Single(r => r.Order.Number == number)
-                .Rows);
+            : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
+                .Rows.Select(r => r.Work).ToArray()));
         public Task CreateAsync(UserRole role, Order order) => throw new NotSupportedException();
         public Task CompleteAsync(UserRole role, string number) => throw new NotSupportedException();
         public Task AddAsync(UserRole role, Work work)
@@ -219,19 +514,47 @@ internal static class Program
         }
     }
 
+    private static async Task CheckRoleIsolation(OrderReport[] data, string path)
+    {
+        var service = new TestServices(data);
+        var vm = new MainViewModel(service, service, service, service, service, service);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Require(service.ReportReads == 0 && vm.Dashboard.TopOrders.First().TotalHours == 88m, "Independent top orders");
+        var pending = new TaskCompletionSource<IReadOnlyList<OrderReport>>();
+        service.PendingReport = pending.Task;
+        vm.RoleIndex = 2;
+        var slow = vm.RoleChange;
+        Require(vm.Busy && !vm.Rows.Any() && service.JournalReads == 1, "Economist skips journal");
+        vm.RoleIndex = 1;
+        await vm.RoleChange;
+        pending.SetResult(data);
+        await slow;
+        Require(vm.Engineer && vm.Ready && !vm.Summary.CanExport && vm.Summary.Choices.Length == 0 &&
+            vm.Rows.Any(), "Ignore stale report");
+        service.PendingReport = null;
+        vm.TaskName = "Черновик";
+        vm.RoleIndex = 2;
+        await vm.RoleChange;
+        Require(vm.TaskName == "" && vm.Engineers.Length == 0 && vm.Summary.CanExport, "Private draft");
+        long token = vm.RoleVersion;
+        var snapshot = vm.Summary.Snapshot();
+        var original = File.ReadAllBytes(path);
+        ReportWorkbook.Save(UserRole.Economist, path, snapshot, "", true, commit =>
+        {
+            vm.RoleIndex = 1;
+            if (vm.CanExport(token)) commit();
+        });
+        Require(original.SequenceEqual(File.ReadAllBytes(path)) && vm.TaskName == "Черновик" &&
+            vm.Summary.TotalHours == 0 && !vm.Summary.CanExport, "Revoke export and restore draft");
+        vm.RoleIndex = -1;
+        Require(!vm.Ready && !vm.Rows.Any() && !vm.Items.Any() && !vm.Editable, "Unknown role denied");
+        Console.WriteLine("OK: isolated roles, stale report, drafts, revoked Excel replacement.");
+    }
+
     private static async Task CheckRecovery(OrderReport[] data, string path)
     {
         var service = new TestServices(data);
-        var vm = new MainViewModel(service, service, service, service, service) { RoleIndex = 2 };
-        service.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var loading = vm.RefreshCommand.ExecuteAsync(null);
-        vm.RoleIndex = 1;
-        Require(vm.Busy && vm.Economist && !vm.Available, "Role locked during report read");
-        service.Pending.SetResult(data);
-        await loading;
-        service.Pending = null;
-        vm.RoleIndex = 99;
-        Require(vm.Economist && vm.Message == Access.Denied, "Reject unknown role");
+        var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 2 };
         var s = vm.Summary;
         Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
         await Refresh();
@@ -260,10 +583,79 @@ internal static class Program
             s.SelectedCount == 0 && s.Snapshot().Length == 0, "Restore empty selection");
     }
 
+    private static async Task CheckNavigation(MainWindow window, OrderReport[] data)
+    {
+        var original = window.DataContext;
+        var service = new TestServices(data);
+        var vm = new MainViewModel(service, service, service, service, service, service);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.NavigateCommand.Execute("workspace");
+        var list = (ListBox)window.FindName("OrderList");
+        double Top() => list.TranslatePoint(new Point(), window).Y;
+        try
+        {
+            window.DataContext = vm;
+            await Layout(window);
+            double top = Top();
+            var slow = new TaskCompletionSource<IReadOnlyList<Work>>();
+            service.PendingJournal = slow.Task;
+            list.SelectedItem = vm.Items.Single(o => o.Number == "T-2");
+            await Layout(window);
+            Require(vm.Selected?.Number == "T-2" && !vm.Editable && list.IsEnabled && vm.Available &&
+                Top() == top, "Stable order list during delayed read");
+
+            var stale = new TaskCompletionSource<IReadOnlyList<Work>>();
+            service.PendingJournal = stale.Task;
+            list.SelectedItem = vm.Items.Single(o => o.Number == "1");
+            await Layout(window);
+            Require(vm.Selected?.Number == "1" && Top() == top, "Allow fast navigation");
+            service.PendingJournal = null;
+            list.SelectedItem = vm.Items.Single(o => o.Number == "T-2");
+            await Layout(window);
+            slow.SetResult([]);
+            stale.SetException(new IOException("old request"));
+            await Layout(window);
+            Require(vm.Selected?.Number == "T-2" && vm.Total == "2,5 ч" && vm.Rows.Count() == 1 &&
+                vm.Message == "" && vm.Editable && Top() == top, "Ignore stale journal and stale failure");
+            var abandoned = new TaskCompletionSource<IReadOnlyList<Work>>();
+            service.PendingJournal = abandoned.Task;
+            vm.HighlightedOrder = vm.Items.Single(o => o.Number == "1");
+            vm.NavigateCommand.Execute("overview");
+            abandoned.SetException(new IOException("late error"));
+            await Layout(window);
+            Require(vm.Overview && vm.Message == "", "No journal warning on overview");
+            vm.NavigateCommand.Execute("workspace");
+            Require(!vm.Editable && vm.EmptyHint.Contains("недоступен"), "Failed journal remains read-only");
+            service.PendingJournal = null;
+
+            // Simulate another client changing completed hours while this order was hidden.
+            int index = Array.FindIndex(data, r => r.Order.Number == "T-2");
+            var previous = data[index];
+            var line = previous.Rows.Single();
+            var updated = line with { Work = line.Work with { Hours = 4m } };
+            data[index] = new OrderReport(previous.Order, [updated], 4m);
+            vm.HighlightedOrder = vm.Items.Single(o => o.Number == "T-2");
+            await Layout(window);
+            Require(vm.Total == "4 ч" && vm.Overall == "92 ч" && vm.Dashboard.Hours == "92 ч" &&
+                vm.Summary.SelectedCount == 0 && service.ReportReads == 0, "Refresh totals without report");
+            Console.WriteLine("OK: repeated alerts, export access, late errors and synchronized totals.");
+            vm.Busy = true;
+            await Layout(window);
+            Require(Top() == top, "Progress indicator must not shift layout");
+            vm.Busy = false;
+            Console.WriteLine("OK: stable navigation and out-of-order journal responses.");
+        }
+        finally
+        {
+            window.DataContext = original;
+            await Layout(window);
+        }
+    }
+
     private static async Task CheckEditor(OrderReport[] data)
     {
         var service = new TestServices(data);
-        var vm = new MainViewModel(service, service, service, service, service) { RoleIndex = 1 };
+        var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 1 };
         Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
         void Select(string number) => vm.HighlightedOrder = vm.Items.Single(o => o.Number == number);
         var day = new DateTime(2026, 12, 12);
@@ -311,7 +703,7 @@ internal static class Program
         var row = vm.Rows.Single();
         Require(Equals(row.GetType().GetProperty("EmployeeName")!.GetValue(row),
             data.Single(r => r.Order.Number == "T-2").Rows.Single().EmployeeName),
-            "Historical employee name from report");
+            "Historical employee name from journal");
 
         vm.Executor = vm.Engineers.Single();
         service.FailRead = true;
@@ -350,7 +742,7 @@ internal static class Program
 
         // Exercise the real grid and its bindings, separately from the filter timing.
         var service = new TestServices([large]);
-        var model = new MainViewModel(service, service, service, service, service) { RoleIndex = 2 };
+        var model = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 2 };
         await model.RefreshCommand.ExecuteAsync(null);
         var grid = (DataGrid)window.FindName("Journal");
         try

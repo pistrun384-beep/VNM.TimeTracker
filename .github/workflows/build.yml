@@ -15,6 +15,13 @@ jobs:
       - name: Verify WPF overview, roles and themes in demo mode
         timeout-minutes: 3
         run: dotnet run --project tests/VNM.TimeTracker.Desktop.Smoke -c Release
+      - name: Save demo report date transitions
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-dates
+          path: ${{ runner.temp }}/report-dates.gif
+          if-no-files-found: error
+          retention-days: 14
       - name: WPF with isolated PostgreSQL, restart and unavailable port
         timeout-minutes: 5
         run: ./tools/ci/windows-db.ps1

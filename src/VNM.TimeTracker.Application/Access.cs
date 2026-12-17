@@ -25,19 +25,11 @@ public static class Access
     }
 }
 
-public record OrderTotal(Order Order, decimal TotalHours);
-public record RecentWork(string OrderNumber, string Name, DateOnly? Finished, decimal Hours);
-public record TypeTotal(string Name, decimal Hours);
-public record OverviewData(OrderTotal[] Orders, int Count, TypeTotal[] Types, RecentWork[] Latest)
-{
-    public static OverviewData Empty => new([], 0, [], []);
+public sealed record OverviewWork(int Id, string OrderNumber, string Name, DateOnly? Finished,
+    decimal Hours, string WorkTypeName);
 
-    public static OverviewData FromReports(IReadOnlyList<OrderReport> reports)
-    {
-        var rows = reports.SelectMany(r => r.Rows).ToArray();
-        return new(reports.Select(r => new OrderTotal(r.Order, r.TotalHours)).ToArray(), rows.Length,
-            rows.GroupBy(r => r.WorkTypeName).Select(g => new TypeTotal(g.Key, g.Sum(r => r.Work.Hours))).ToArray(),
-            rows.Select(r => r.Work).OrderByDescending(w => w.Finished).ThenByDescending(w => w.Id)
-                .Take(5).Select(w => new RecentWork(w.OrderNumber, w.Name, w.Finished, w.Hours)).ToArray());
-    }
+public interface IRoleQueries
+{
+    Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role);
+    Task<IReadOnlyList<ReportRow>> JournalAsync(UserRole role, string number);
 }

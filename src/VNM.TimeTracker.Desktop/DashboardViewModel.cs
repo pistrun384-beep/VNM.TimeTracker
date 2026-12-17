@@ -11,7 +11,7 @@ public partial class MainViewModel
     private bool overview = true;
 
     [ObservableProperty] private bool successNotice;
-    [ObservableProperty] private DashboardSnapshot dashboard = new(OverviewData.Empty);
+    [ObservableProperty] private DashboardSnapshot dashboard = new([], []);
 
     public bool InWorkspace => !Overview;
     public string WorkspaceLabel => RoleIndex switch
@@ -52,22 +52,26 @@ public partial class MainViewModel
         public bool HasWork => CompletedCount > 0;
         public bool HasOrders => Open + Closed > 0;
         public string Hours { get; }
-        public IReadOnlyList<OrderTotal> TopOrders { get; }
+        public IReadOnlyList<OrderHours> TopOrders { get; }
         public IReadOnlyList<HourShare> ByType { get; }
-        public IReadOnlyList<RecentWork> Latest { get; }
+        public IReadOnlyList<OverviewWork> Latest { get; }
 
-        public DashboardSnapshot(OverviewData data)
+        public DashboardSnapshot(Order[] orders, IReadOnlyList<OverviewWork> rows)
         {
-            var reports = data.Orders;
-            Closed = reports.Count(r => r.Order.IsCompleted);
-            Open = reports.Length - Closed;
-            CompletedCount = data.Count;
-            var total = reports.Sum(r => r.TotalHours);
+            Closed = orders.Count(o => o.IsCompleted);
+            Open = orders.Length - Closed;
+            CompletedCount = rows.Count;
+            var grouped = rows.ToLookup(w => w.OrderNumber);
+            var reports = orders.Select(o => new OrderHours(o, grouped[o.Number].Sum(w => w.Hours)));
+            var total = rows.Sum(w => w.Hours);
             Hours = Format(total);
             TopOrders = reports.OrderByDescending(r => r.TotalHours).ThenBy(r => r.Order.Number)
                 .Take(5).ToArray();
-            Latest = data.Latest;
-            var groups = data.Types.OrderByDescending(g => g.Hours).ThenBy(g => g.Name).ToArray();
+            Latest = rows.OrderByDescending(r => r.Finished).ThenByDescending(r => r.Id)
+                .Take(5).ToArray();
+            var groups = rows.GroupBy(r => r.WorkTypeName)
+                .Select(g => (Name: g.Key, Hours: g.Sum(r => r.Hours)))
+                .OrderByDescending(g => g.Hours).ThenBy(g => g.Name).ToArray();
             var bars = groups.Take(5).Select(g => Share(g.Name, g.Hours)).ToList();
             if (groups.Length > 5)
                 bars.Add(Share("Прочие типы", groups.Skip(5).Sum(g => g.Hours)));

@@ -17,7 +17,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="26,20,26,10">
         <DockPanel Margin="0,0,0,18">
-            <Button DockPanel.Dock="Right" VerticalAlignment="Center" Command="{Binding NavigateCommand}" CommandParameter="workspace">
+            <Button DockPanel.Dock="Right" Visibility="{Binding Manager, Converter={StaticResource Visible}}" VerticalAlignment="Center" Command="{Binding NavigateCommand}" CommandParameter="workspace">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{Binding WorkspaceLabel}"/>
                     <TextBlock Style="{StaticResource Glyph}" Text="&#xE72A;" Margin="12,0,0,0"/>
