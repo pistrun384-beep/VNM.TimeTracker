@@ -1,191 +1,421 @@
 <Window x:Class="VNM.TimeTracker.Desktop.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="ВНМ · Учёт трудозатрат" Width="1190" Height="820" MinWidth="1000" MinHeight="660"
- Language="ru-RU" WindowStartupLocation="CenterScreen" Background="#F1F5F9"
- FontFamily="Segoe UI" FontSize="14" Foreground="#142D46" UseLayoutRounding="True">
- <Window.Resources>
-  <BooleanToVisibilityConverter x:Key="Visible"/>
-  <Style TargetType="TextBlock" x:Key="Label">
-   <Setter Property="Foreground" Value="#52677D"/>
-   <Setter Property="Margin" Value="0,0,0,5"/>
-   <Setter Property="FontSize" Value="13"/>
-  </Style>
-  <Style TargetType="Border" x:Key="Card">
-   <Setter Property="CornerRadius" Value="12"/>
-   <Setter Property="Background" Value="White"/>
-   <Setter Property="Padding" Value="20,14"/>
-   <Setter Property="Margin" Value="0,0,0,14"/>
-  </Style>
-  <Style TargetType="TextBox">
-   <Setter Property="Height" Value="36"/>
-   <Setter Property="Padding" Value="8,0"/>
-   <Setter Property="VerticalContentAlignment" Value="Center"/>
-   <Setter Property="BorderBrush" Value="#B9CAD9"/>
-  </Style>
-  <Style TargetType="ComboBox">
-   <Setter Property="Height" Value="36"/>
-   <Setter Property="VerticalContentAlignment" Value="Center"/>
-   <Setter Property="Padding" Value="9,3"/>
-  </Style>
-  <Style TargetType="Button">
-   <Setter Property="Height" Value="36"/>
-   <Setter Property="Padding" Value="16,0"/>
-   <Setter Property="Background" Value="#086B71"/>
-   <Setter Property="Foreground" Value="White"/>
-   <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Template">
-    <Setter.Value>
-     <ControlTemplate TargetType="Button">
-      <Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
-       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-      </Border>
-      <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#084E5F"/></Trigger>
-       <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".8"/></Trigger>
-       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
-      </ControlTemplate.Triggers>
-     </ControlTemplate>
-    </Setter.Value>
-   </Setter>
-  </Style>
-  <Style TargetType="DataGridColumnHeader">
-   <Setter Property="Background" Value="#EDF3F7"/>
-   <Setter Property="Foreground" Value="#40576F"/>
-   <Setter Property="Padding" Value="10,9"/>
-   <Setter Property="FontWeight" Value="SemiBold"/>
-  </Style>
-  <Style TargetType="TextBlock" x:Key="Cell">
-   <Setter Property="Margin" Value="10,10"/>
-   <Setter Property="TextWrapping" Value="Wrap"/>
-  </Style>
- </Window.Resources>
+ xmlns:local="clr-namespace:VNM.TimeTracker.Desktop"
+ Title="Волгограднефтемаш · Учёт трудозатрат" Width="1240" Height="820" MinWidth="1000" MinHeight="660"
+ Language="ru-RU" WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}"
+ FontFamily="Segoe UI" FontSize="14" Foreground="{DynamicResource Ink}" UseLayoutRounding="True">
  <DockPanel>
-  <DockPanel.Style>
-   <Style TargetType="DockPanel">
-    <Style.Triggers>
-     <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
-    </Style.Triggers>
-   </Style>
-  </DockPanel.Style>
-  <Border DockPanel.Dock="Top" Background="#112B43" Padding="30,16">
-   <DockPanel>
-    <ComboBox DockPanel.Dock="Right" Width="184" ItemsSource="{Binding Roles}" SelectedIndex="{Binding RoleIndex}"/>
-    <TextBlock DockPanel.Dock="Right" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="#C3D7E9" Text="Роль"/>
-    <TextBlock Foreground="White" VerticalAlignment="Center" FontSize="20">
-     <Run FontWeight="Bold" Foreground="#62E0CC">ВНМ</Run>    /    Учёт трудозатрат
-    </TextBlock>
-   </DockPanel>
-  </Border>
-  <TextBlock x:Name="StorageMode" DockPanel.Dock="Bottom" Margin="30,0,30,12" Foreground="#52677D"
-             Text="Демо-режим   ·   После выхода изменения будут потеряны"/>
-  <ScrollViewer VerticalScrollBarVisibility="Auto">
-   <StackPanel Margin="30,20,30,0">
-    <DockPanel Margin="0,0,0,16">
-     <Button DockPanel.Dock="Right" Background="#284663" Content="Обновить" Command="{Binding RefreshCommand}"/>
-     <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding Heading}"/>
-    </DockPanel>
-    <Border Style="{StaticResource Card}">
-     <DockPanel>
-      <StackPanel DockPanel.Dock="Right" Width="170" Margin="20,0,0,0">
-       <TextBlock Style="{StaticResource Label}" Text="По всем заказам"/>
-       <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Overall}"/>
-      </StackPanel>
-      <StackPanel DockPanel.Dock="Right" Width="170">
-       <TextBlock Style="{StaticResource Label}" Text="Завершено по заказу"/>
-       <TextBlock FontSize="22" FontWeight="SemiBold" Foreground="#086B71" Text="{Binding Total}"/>
-      </StackPanel>
-      <StackPanel DockPanel.Dock="Right" Width="110" Margin="18,0,0,0">
-       <TextBlock Style="{StaticResource Label}" Text="Статус"/>
-       <TextBlock Margin="0,7" FontWeight="SemiBold" Text="{Binding Status}"/>
-      </StackPanel>
-      <StackPanel>
-       <TextBlock Style="{StaticResource Label}" Text="Выбранный заказ"/>
-       <ComboBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}">
-        <ComboBox.ItemTemplate>
-         <DataTemplate>
-          <TextBlock TextTrimming="CharacterEllipsis"><Run Text="№ "/><Run Text="{Binding Number, Mode=OneWay}"/><Run Text="   ·   "/><Run Text="{Binding Name, Mode=OneWay}"/><Run Text="   /   "/><Run Text="{Binding Designation, Mode=OneWay}"/></TextBlock>
-         </DataTemplate>
-        </ComboBox.ItemTemplate>
-       </ComboBox>
-      </StackPanel>
-     </DockPanel>
+    <Border DockPanel.Dock="Top" Background="#0B2449" Padding="22,13">
+        <DockPanel>
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                <Button Style="{StaticResource Nav}" Width="40" Padding="0" Margin="0,0,6,0"
+                        ToolTip="Обновить данные" AutomationProperties.Name="Обновить данные" Command="{Binding RefreshCommand}">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;"/>
+                </Button>
+                <Button Style="{StaticResource Nav}" Width="40" Padding="0" x:Name="ThemeSwitch" Click="ToggleTheme">
+                    <TextBlock Style="{StaticResource Glyph}" x:Name="ThemeIcon"/>
+                </Button>
+                <Border Background="#395477" Width="1" Height="24" Margin="13,0,18,0"/>
+                <ComboBox Width="165" ItemsSource="{Binding Roles}" SelectedIndex="{Binding RoleIndex}"
+                          AutomationProperties.Name="Роль" ToolTip="Выбрать роль" IsEnabled="{Binding Available}"/>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,30,0" VerticalAlignment="Center">
+                <Viewbox Width="42" Height="42" Margin="0,0,12,0">
+                    <Canvas Width="48" Height="48">
+                        <Path Data="M24,1 L45,13 45,35 24,47 3,35 3,13 Z" Fill="#1669DA"/>
+                        <Path Data="M11,16 L21,34 34,11 M24,34 L30,34 39,18" Stroke="#FFFFFF"
+                              StrokeLineJoin="Round" StrokeThickness="4"/>
+                    </Canvas>
+                </Viewbox>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="ВОЛГОГРАДНЕФТЕМАШ" Foreground="White" FontWeight="Bold" FontSize="15"/>
+                    <TextBlock Text="Учёт трудозатрат" Foreground="#ABC9EF" FontSize="13"/>
+                </StackPanel>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding Available}">
+                <Button Command="{Binding NavigateCommand}" CommandParameter="overview" Margin="0,0,4,0">
+                    <Button.Style>
+                        <Style BasedOn="{StaticResource Nav}" TargetType="Button">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Overview}" Value="True">
+                                    <Setter Property="Background" Value="#21518A"/>
+                                    <Setter Property="Foreground" Value="White"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE80F;" Style="{StaticResource Glyph}" Margin="0,0,9,0"/>
+                        <TextBlock Text="Обзор"/>
+                    </StackPanel>
+                </Button>
+                <Button Command="{Binding NavigateCommand}" CommandParameter="workspace" Margin="0,0,4,0">
+                    <Button.Style>
+                        <Style BasedOn="{StaticResource Nav}" TargetType="Button">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding InWorkspace}" Value="True">
+                                    <Setter Property="Background" Value="#21518A"/>
+                                    <Setter Property="Foreground" Value="White"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE8FD;" Style="{StaticResource Glyph}" Margin="0,0,9,0"/>
+                        <TextBlock Text="{Binding WorkspaceLabel}"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </DockPanel>
     </Border>
-    <Border Style="{StaticResource Card}" Visibility="{Binding Manager, Converter={StaticResource Visible}}" IsEnabled="{Binding Ready}">
-     <StackPanel>
-      <TextBlock FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10" Text="Новый заказ"/>
-      <DockPanel>
-       <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="Создать заказ" Command="{Binding CreateCommand}"/>
-       <UniformGrid Rows="1">
-        <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Номер"/><TextBox Text="{Binding Number, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-        <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Обозначение"/><TextBox Text="{Binding Designation, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-        <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название"/><TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-       </UniformGrid>
-      </DockPanel>
-     </StackPanel>
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" Padding="22,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}">
+        <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="12" Text="{Binding SyncLabel}"/>
+            <TextBlock x:Name="StorageMode" Foreground="{DynamicResource Muted}" FontSize="12"
+                       Text="Демо-режим   ·   После выхода изменения будут потеряны"/>
+        </DockPanel>
     </Border>
-    <Border Style="{StaticResource Card}" Visibility="{Binding Engineer, Converter={StaticResource Visible}}" IsEnabled="{Binding Editable}">
-     <StackPanel>
-      <DockPanel Margin="0,0,0,10">
-       <StackPanel DockPanel.Dock="Right" Width="150"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Часы"/><TextBox Text="{Binding Hours, UpdateSourceTrigger=PropertyChanged}"/></StackPanel></StackPanel>
-       <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
-       <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название работы"/><TextBox Text="{Binding TaskName, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-      </DockPanel>
-      <DockPanel>
-       <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="Добавить работу" Command="{Binding AddCommand}"/>
-       <StackPanel Orientation="Horizontal">
-        <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Начало"/><DatePicker Width="180" Height="36" SelectedDate="{Binding Started}" /></StackPanel>
-        <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Окончание"/><DatePicker Width="180" Height="36" SelectedDate="{Binding Finished}" IsEnabled="{Binding NeedsEnd}"/></StackPanel>
-       </StackPanel>
-      </DockPanel>
-     </StackPanel>
+    <ProgressBar DockPanel.Dock="Top" Height="3" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource Bar}"
+                 Visibility="{Binding Busy, Converter={StaticResource Visible}}"/>
+    <Border DockPanel.Dock="Top" Padding="22,10" x:Name="Notice" IsVisibleChanged="Reveal"
+            AutomationProperties.LiveSetting="Polite">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="{DynamicResource AlertFill}"/>
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource Alert}"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding SuccessNotice}" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource GoodFill}"/>
+                        <Setter Property="TextElement.Foreground" Value="{DynamicResource Good}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Message}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Height="28" Width="28" Padding="0" Command="{Binding DismissCommand}"
+                    ToolTip="Скрыть уведомление" AutomationProperties.Name="Скрыть уведомление" Background="Transparent"
+                    Foreground="{DynamicResource Ink}">
+                <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE711;"/>
+            </Button>
+            <TextBlock Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"/>
+        </DockPanel>
     </Border>
-    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="#874314" Margin="4,0,0,10"/>
-    <Border Style="{StaticResource Card}">
-     <StackPanel>
-      <DockPanel Margin="0,0,0,12">
-       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding Manager, Converter={StaticResource Visible}}">
-        <StackPanel Orientation="Horizontal" Visibility="{Binding Confirming, Converter={StaticResource Visible}}">
-         <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Закрыть выбранный заказ без возможности правки?"/>
-         <Button Content="Да, закрыть" Command="{Binding CloseCommand}"/>
-         <Button Margin="8,0,0,0" Background="#42566D" Content="Отмена" Command="{Binding CancelCommand}"/>
-        </StackPanel>
-        <Button Content="Закрыть заказ" Command="{Binding ConfirmCommand}" IsEnabled="{Binding Editable}" Background="#284663">
-         <Button.Style>
-          <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-           <Style.Triggers>
-            <DataTrigger Binding="{Binding Confirming}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-           </Style.Triggers>
-          </Style>
-         </Button.Style>
-        </Button>
-       </StackPanel>
-       <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17">Работы по заказу</TextBlock>
+    <Grid IsEnabled="{Binding Available}">
+      <local:Overview Visibility="{Binding Overview, Converter={StaticResource Visible}}" IsVisibleChanged="Reveal"/>
+      <DockPanel Visibility="{Binding InWorkspace, Converter={StaticResource Visible}}" IsVisibleChanged="Reveal">
+        <Border DockPanel.Dock="Left" Width="248" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Background="{DynamicResource Surface}"
+                Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
+         <DockPanel Margin="16,20,16,12">
+          <StackPanel DockPanel.Dock="Top">
+           <TextBlock Text="Заказы" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,16"/>
+           <TextBlock Style="{StaticResource Label}" Text="Номер, название, обозначение"/>
+           <TextBox Text="{Binding OrderQuery, UpdateSourceTrigger=PropertyChanged}"
+                    AutomationProperties.Name="Поиск заказов"/>
+           <ComboBox Margin="0,8,0,12" ItemsSource="{Binding Filters}" SelectedIndex="{Binding OrderFilter}"
+                     AutomationProperties.Name="Статус заказа"/>
+           <DockPanel Margin="0,0,0,12">
+            <Button DockPanel.Dock="Right" Content="Сбросить" Command="{Binding ClearFiltersCommand}"
+                    Padding="10,0" Style="{StaticResource Secondary}" FontSize="12" Height="28"/>
+            <TextBlock Text="{Binding OrderCount}" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Muted}"/>
+           </DockPanel>
+          </StackPanel>
+          <Grid>
+           <ListBox x:Name="OrderList" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" ItemsSource="{Binding VisibleOrders}" BorderThickness="0"
+                    SelectedItem="{Binding HighlightedOrder, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Заказы">
+            <ListBox.ItemContainerStyle>
+             <Style TargetType="ListBoxItem">
+              <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+              <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+              <Setter Property="Margin" Value="0,0,0,6"/>
+              <Setter Property="Cursor" Value="Hand"/>
+              <Setter Property="Template">
+               <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                 <Border x:Name="Tile" Background="{DynamicResource Soft}" CornerRadius="8" Padding="10"
+                         BorderThickness="1" BorderBrush="Transparent">
+                  <ContentPresenter/>
+                 </Border>
+                 <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                   <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Hover}"/>
+                  </Trigger>
+                  <Trigger Property="IsSelected" Value="True">
+                   <Setter TargetName="Tile" Property="Background" Value="{DynamicResource FocusFill}"/>
+                   <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                  </Trigger>
+                 </ControlTemplate.Triggers>
+                </ControlTemplate>
+               </Setter.Value>
+              </Setter>
+             </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+             <DataTemplate>
+              <StackPanel>
+               <DockPanel>
+                <TextBlock DockPanel.Dock="Right" FontSize="12" Margin="6,0,0,0">
+                 <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                   <Setter Property="Text" Value="Открыт"/>
+                   <Setter Property="Foreground" Value="{DynamicResource Good}"/>
+                   <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsCompleted}" Value="True">
+                     <Setter Property="Text" Value="Закрыт"/>
+                     <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                    </DataTrigger>
+                   </Style.Triggers>
+                  </Style>
+                 </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding Number, StringFormat='№ {0}'}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
+               </DockPanel>
+               <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4"/>
+               <TextBlock Text="{Binding Designation}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+             </DataTemplate>
+            </ListBox.ItemTemplate>
+           </ListBox>
+           <TextBlock Text="Нет подходящих заказов" Margin="6,12" Foreground="{DynamicResource Muted}" VerticalAlignment="Top">
+            <TextBlock.Style>
+             <Style TargetType="TextBlock">
+              <Setter Property="Visibility" Value="Collapsed"/>
+              <Style.Triggers>
+               <DataTrigger Binding="{Binding HasItems, ElementName=OrderList}" Value="False">
+                <Setter Property="Visibility" Value="Visible"/>
+               </DataTrigger>
+              </Style.Triggers>
+             </Style>
+            </TextBlock.Style>
+           </TextBlock>
+          </Grid>
+         </DockPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+         <StackPanel Margin="18,20,18,0">
+          <DockPanel Margin="0,0,0,16">
+           <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding Heading}"/>
+          </DockPanel>
+          <Border Style="{StaticResource Card}" Visibility="{Binding Economist, Converter={StaticResource Visible}}">
+           <StackPanel DataContext="{Binding Summary}">
+            <DockPanel Margin="0,0,0,14">
+             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button Content="Выбрать все" Command="{Binding SelectAllCommand}"/>
+              <Button Content="Снять выбор" Style="{StaticResource Secondary}" Margin="8,0,0,0" Command="{Binding ClearSelectionCommand}"/>
+             </StackPanel>
+             <StackPanel DockPanel.Dock="Left" MinWidth="210">
+              <TextBlock Style="{StaticResource Label}" Text="Итого по выбранным"/>
+              <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Good}" FontSize="26"
+                         Text="{Binding TotalHours, StringFormat='{}{0:0.##} ч'}"/>
+             </StackPanel>
+             <StackPanel Margin="24,0,0,0">
+              <TextBlock Style="{StaticResource Label}" Text="Выбрано заказов"/>
+              <TextBlock FontSize="26" FontWeight="SemiBold">
+               <Run Text="{Binding SelectedCount, Mode=OneWay}"/>
+               <Run Foreground="{DynamicResource Muted}" FontSize="16" Text="{Binding Choices.Length, Mode=OneWay, StringFormat='из {0}'}"/>
+              </TextBlock>
+             </StackPanel>
+            </DockPanel>
+            <Grid Background="{DynamicResource Soft}" Height="40">
+             <Grid.ColumnDefinitions>
+              <ColumnDefinition/><ColumnDefinition Width="140"/><ColumnDefinition Width="130"/><ColumnDefinition Width="160"/>
+             </Grid.ColumnDefinitions>
+             <TextBlock Margin="12,0" VerticalAlignment="Center" Text="Заказ"/>
+             <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Статус"/>
+             <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="Завершено работ"/>
+             <TextBlock Grid.Column="3" Margin="0,0,16,0" HorizontalAlignment="Right" VerticalAlignment="Center" Text="Трудозатраты"/>
+            </Grid>
+            <ScrollViewer MaxHeight="215" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+             <ItemsControl ItemsSource="{Binding Choices}">
+              <ItemsControl.ItemTemplate>
+               <DataTemplate>
+                <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,11">
+                 <Grid>
+                  <Grid.ColumnDefinitions>
+                   <ColumnDefinition/><ColumnDefinition Width="140"/><ColumnDefinition Width="130"/><ColumnDefinition Width="160"/>
+                  </Grid.ColumnDefinitions>
+                  <CheckBox Margin="12,0" VerticalContentAlignment="Center" IsChecked="{Binding IsIncluded, Mode=TwoWay}"
+                            AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Order.Designation}">
+                   <TextBlock Text="{Binding Label}" TextWrapping="Wrap" Margin="6,0" FontWeight="SemiBold"/>
+                  </CheckBox>
+                  <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="{DynamicResource Muted}"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Completed.Count}"/>
+                  <TextBlock Grid.Column="3" Text="{Binding Hours, StringFormat='{}{0:0.##} ч'}"
+                             FontWeight="SemiBold" Margin="0,0,16,0" HorizontalAlignment="Right"/>
+                 </Grid>
+                </Border>
+               </DataTemplate>
+              </ItemsControl.ItemTemplate>
+             </ItemsControl>
+            </ScrollViewer>
+           </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
+           <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Width="126" Margin="10,0,0,0">
+             <TextBlock Style="{StaticResource Label}" Text="По всем заказам"/>
+             <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Overall}"/>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Right" Width="150">
+             <TextBlock Style="{StaticResource Label}" Text="Учтено по заказу"/>
+             <TextBlock FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource Good}" Text="{Binding Total}"/>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Right" Width="80" Margin="10,0,0,0">
+             <TextBlock Style="{StaticResource Label}" Text="Статус"/>
+             <TextBlock Margin="0,7" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Text="{Binding Status}"/>
+            </StackPanel>
+            <StackPanel>
+             <TextBlock Style="{StaticResource Label}" Text="Выбранный заказ"/>
+             <TextBlock Text="{Binding CurrentOrder}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            </StackPanel>
+           </DockPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Visibility="{Binding Manager, Converter={StaticResource Visible}}" IsEnabled="{Binding Ready}">
+           <StackPanel>
+            <TextBlock FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10" Text="Новый заказ"/>
+            <DockPanel>
+             <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="Создать заказ" Command="{Binding CreateCommand}"/>
+             <UniformGrid Rows="1">
+              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Номер"/><TextBox Text="{Binding Number, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Обозначение"/><TextBox Text="{Binding Designation, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название"/><TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+             </UniformGrid>
+            </DockPanel>
+           </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Visibility="{Binding Engineer, Converter={StaticResource Visible}}" IsEnabled="{Binding Editable}">
+           <StackPanel>
+            <UniformGrid Rows="1" Margin="0,0,0,10">
+             <StackPanel Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource Label}" Text="Исполнитель"/>
+              <ComboBox ItemsSource="{Binding Engineers}" SelectedItem="{Binding Executor, Mode=TwoWay}"
+                        DisplayMemberPath="FullName" AutomationProperties.Name="Исполнитель"/>
+             </StackPanel>
+             <StackPanel>
+              <TextBlock Style="{StaticResource Label}" Text="Тип работы"/>
+              <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}"
+                        DisplayMemberPath="Name" AutomationProperties.Name="Тип работы"/>
+             </StackPanel>
+            </UniformGrid>
+            <TextBlock Foreground="{DynamicResource Alert}" Text="{Binding DirectoryHint}">
+             <TextBlock.Style>
+              <Style TargetType="TextBlock">
+               <Style.Triggers>
+                <DataTrigger Binding="{Binding DirectoryHint}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+               </Style.Triggers>
+              </Style>
+             </TextBlock.Style>
+            </TextBlock>
+            <DockPanel Margin="0,0,0,10">
+             <StackPanel DockPanel.Dock="Right" Width="150"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Часы"/><TextBox Text="{Binding Hours, UpdateSourceTrigger=PropertyChanged}"/></StackPanel></StackPanel>
+             <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
+             <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название работы"/><TextBox Text="{Binding TaskName, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
+            </DockPanel>
+            <DockPanel>
+             <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="Добавить работу" IsEnabled="{Binding CanAdd}" Command="{Binding AddCommand}"/>
+             <StackPanel Orientation="Horizontal">
+              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Начало"/><DatePicker Width="164" Height="38" SelectedDate="{Binding Started}" /></StackPanel>
+              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Окончание"/><DatePicker Width="164" Height="38" SelectedDate="{Binding Finished}" IsEnabled="{Binding NeedsEnd}"/></StackPanel>
+             </StackPanel>
+            </DockPanel>
+           </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}">
+           <StackPanel>
+            <DockPanel Margin="0,0,0,12">
+             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding Manager, Converter={StaticResource Visible}}">
+              <StackPanel Orientation="Horizontal" Visibility="{Binding Confirming, Converter={StaticResource Visible}}">
+               <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Закрыть без права правки?"/>
+               <Button Content="Да, закрыть" Background="#AD353F" Command="{Binding CloseCommand}"/>
+               <Button Margin="8,0,0,0" Style="{StaticResource Secondary}" Content="Отмена" Command="{Binding CancelCommand}"/>
+              </StackPanel>
+              <Button Content="Закрыть заказ" Command="{Binding ConfirmCommand}" IsEnabled="{Binding Editable}" Background="{DynamicResource Soft}" Foreground="{DynamicResource Accent}">
+               <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                 <Style.Triggers>
+                  <DataTrigger Binding="{Binding Confirming}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                 </Style.Triggers>
+                </Style>
+               </Button.Style>
+              </Button>
+             </StackPanel>
+             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" Text="{Binding JournalTitle}"/>
+            </DockPanel>
+            <DataGrid x:Name="Journal" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Line}"
+                      BorderThickness="0" Background="{DynamicResource Surface}" MaxHeight="420" CanUserReorderColumns="False">
+             <DataGrid.Columns>
+              <DataGridTemplateColumn Header="Работа / тип" Width="1.25*" MinWidth="155">
+               <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                 <StackPanel Margin="10,8">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding WorkTypeName}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/>
+                 </StackPanel>
+                </DataTemplate>
+               </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Header="Исполнитель" Width="*" MinWidth="166">
+               <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                 <StackPanel Margin="10,8">
+                  <TextBlock Text="{Binding EmployeeName}" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding Department}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/>
+                 </StackPanel>
+                </DataTemplate>
+               </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="Период" Width="112" Binding="{Binding Dates, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
+              <DataGridTemplateColumn Header="Состояние" Width="145">
+               <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                 <Border HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0" CornerRadius="11" Padding="9,4">
+                  <Border.Style>
+                   <Style TargetType="Border">
+                    <Setter Property="Background" Value="{DynamicResource FocusFill}"/>
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Accent}"/>
+                    <Style.Triggers>
+                     <DataTrigger Binding="{Binding StateCode}" Value="Completed">
+                      <Setter Property="Background" Value="{DynamicResource GoodFill}"/>
+                      <Setter Property="TextElement.Foreground" Value="{DynamicResource Good}"/>
+                     </DataTrigger>
+                     <DataTrigger Binding="{Binding StateCode}" Value="Paused">
+                      <Setter Property="Background" Value="{DynamicResource AlertFill}"/>
+                      <Setter Property="TextElement.Foreground" Value="{DynamicResource Alert}"/>
+                     </DataTrigger>
+                     <DataTrigger Binding="{Binding StateCode}" Value="Cancelled">
+                      <Setter Property="Background" Value="{DynamicResource ErrorFill}"/>
+                      <Setter Property="TextElement.Foreground" Value="{DynamicResource ErrorInk}"/>
+                     </DataTrigger>
+                    </Style.Triggers>
+                   </Style>
+                  </Border.Style>
+                  <TextBlock Text="{Binding State}" FontWeight="SemiBold" FontSize="12"/>
+                 </Border>
+                </DataTemplate>
+               </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="Часы" Width="94" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
+             </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock HorizontalAlignment="Center" Margin="0,22" Foreground="{DynamicResource Muted}" Text="{Binding EmptyHint}">
+             <TextBlock.Style>
+              <Style TargetType="TextBlock">
+               <Setter Property="Visibility" Value="Collapsed"/>
+               <Style.Triggers>
+                <DataTrigger Binding="{Binding HasItems, ElementName=Journal}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+               </Style.Triggers>
+              </Style>
+             </TextBlock.Style>
+            </TextBlock>
+           </StackPanel>
+          </Border>
+         </StackPanel>
+        </ScrollViewer>
       </DockPanel>
-      <DataGrid x:Name="Journal" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
-                HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E6EDF4"
-                BorderThickness="0" Background="White" MaxHeight="420" CanUserReorderColumns="False">
-       <DataGrid.Columns>
-        <DataGridTextColumn Header="Работа" Width="*" Binding="{Binding Name, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
-        <DataGridTextColumn Header="Начало" Width="120" Binding="{Binding Start, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
-        <DataGridTextColumn Header="Окончание" Width="120" Binding="{Binding End, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
-        <DataGridTextColumn Header="Состояние" Width="165" Binding="{Binding State, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
-        <DataGridTextColumn Header="Часы" Width="145" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
-       </DataGrid.Columns>
-      </DataGrid>
-      <TextBlock HorizontalAlignment="Center" Margin="0,22" Foreground="#52677D" Text="Нет работ для отображения">
-       <TextBlock.Style>
-        <Style TargetType="TextBlock">
-         <Setter Property="Visibility" Value="Collapsed"/>
-         <Style.Triggers>
-          <DataTrigger Binding="{Binding HasItems, ElementName=Journal}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
-         </Style.Triggers>
-        </Style>
-       </TextBlock.Style>
-      </TextBlock>
-     </StackPanel>
-    </Border>
-   </StackPanel>
-  </ScrollViewer>
+    </Grid>
  </DockPanel>
 </Window>

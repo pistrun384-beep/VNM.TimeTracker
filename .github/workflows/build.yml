@@ -12,6 +12,9 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet build VNM.TimeTracker.slnx -c Release
       - run: dotnet test tests/VNM.TimeTracker.Tests -c Release --no-build
+      - name: Verify WPF overview, roles and themes in demo mode
+        timeout-minutes: 3
+        run: dotnet run --project tests/VNM.TimeTracker.Desktop.Smoke -c Release
   postgres:
     runs-on: ubuntu-latest
     services:
