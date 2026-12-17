@@ -43,8 +43,9 @@ public sealed class PostgresServices : IOrderService, IWorkService, IEmployeeSer
     {
         Access.Demand(role, Operation.Create);
         if (order.IsCompleted || string.IsNullOrWhiteSpace(order.Number) ||
-            order.Number != order.Number.Trim() || string.IsNullOrWhiteSpace(order.Name))
-            throw new ArgumentException("Проверьте номер, название и статус заказа.");
+            order.Number != order.Number.Trim() || string.IsNullOrWhiteSpace(order.Name) ||
+            string.IsNullOrWhiteSpace(order.Designation))
+            throw new ArgumentException("Проверьте номер, название, обозначение и статус заказа.");
         await using var db = Open();
         db.Add(order);
         try { await db.SaveChangesAsync(); }

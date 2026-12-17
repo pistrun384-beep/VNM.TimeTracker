@@ -23,6 +23,8 @@ public static class ReportWorkbook
         Action<Action>? authorizeCommit = null)
     {
         Access.Demand(role, Operation.Export);
+        var format = Path.GetExtension(path).ToLowerInvariant();
+        if (format is not (".xlsx" or ".json" or ".xml")) throw new InvalidDataException("Неизвестный формат.");
         string prefix = isDemo ? "ДЕМО · учебные данные   /   " : "";
         if (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows)
             throw new InvalidDataException("Слишком много строк для Excel. Сократите период или число заказов.");
@@ -32,7 +34,14 @@ public static class ReportWorkbook
         try
         {
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
+            if (format == ".json")
+                System.Text.Json.JsonSerializer.Serialize(file, new
+                {
+                    isDemo, filter = caption, totalHours = orders.Sum(o => o.TotalHours), orders
+                });
+            else if (format == ".xml")
+                WriteXml(file, orders, caption, isDemo);
+            else using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
             {
                 WritePackage(zip);
                 WriteSheet(zip, 1, prefix + "ВНМ   /   Трудозатраты по заказам", caption,
@@ -201,5 +210,39 @@ public static class ReportWorkbook
               <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
             </styleSheet>
             """);
+    }
+
+    private static void WriteXml(Stream file, IReadOnlyList<OrderReport> orders, string caption, bool demo)
+    {
+        try
+        {
+            using var xml = XmlWriter.Create(file, new XmlWriterSettings { Indent = true });
+            xml.WriteStartElement("Report");
+            xml.WriteAttributeString("isDemo", XmlConvert.ToString(demo));
+            xml.WriteAttributeString("totalHours", XmlConvert.ToString(orders.Sum(o => o.TotalHours)));
+            xml.WriteElementString("Filter", caption);
+            foreach (var o in orders)
+            {
+                xml.WriteStartElement("Order");
+                xml.WriteAttributeString("number", o.Order.Number);
+                xml.WriteAttributeString("totalHours", XmlConvert.ToString(o.TotalHours));
+                xml.WriteAttributeString("isCompleted", XmlConvert.ToString(o.Order.IsCompleted));
+                xml.WriteElementString("Designation", o.Order.Designation);
+                xml.WriteElementString("Name", o.Order.Name);
+                foreach (var row in o.Rows)
+                {
+                    var w = row.Work;
+                    new XElement("Work", new XAttribute("id", w.Id),
+                        new XElement("Name", w.Name), new XElement("Employee", row.EmployeeName),
+                        new XElement("Department", row.DepartmentName), new XElement("Type", row.WorkTypeName),
+                        new XElement("Started", w.Started.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                        new XElement("Finished", w.Finished?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                        new XElement("Hours", w.Hours)).WriteTo(xml);
+                }
+                xml.WriteEndElement();
+            }
+            xml.WriteEndElement();
+        }
+        catch (ArgumentException) { throw new InvalidDataException("Проверьте недопустимые символы XML."); }
     }
 }

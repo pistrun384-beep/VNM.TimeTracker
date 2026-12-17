@@ -442,6 +442,28 @@ internal static class Program
             var snapshot = summary.Snapshot();
             ReportWorkbook.Save(UserRole.Economist, path, snapshot, summary.FilterLabel, false);
             CheckWorkbook(path, 2, 1, 2.5m, false, summary.FilterLabel);
+            foreach (var ext in new[] { ".json", ".xml" })
+            {
+                var target = path + ext;
+                try
+                {
+                    ReportWorkbook.Save(UserRole.Economist, target, snapshot, "Фильтр & тест", true);
+                    if (ext == ".json")
+                    {
+                        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(target));
+                        var root = json.RootElement;
+                        Require(root.GetProperty("totalHours").GetDecimal() == 2.5m &&
+                            root.GetProperty("orders").GetArrayLength() == 2 && root.GetProperty("isDemo").GetBoolean(), "JSON");
+                    }
+                    else
+                    {
+                        var xml = XDocument.Load(target);
+                        Require(xml.Descendants("Work").Count() == 1 && (decimal?)xml.Root!.Attribute("totalHours") == 2.5m &&
+                            xml.Root.Element("Filter")!.Value == "Фильтр & тест", "XML");
+                    }
+                }
+                finally { File.Delete(target); }
+            }
             summary.Query = "нет такой работы";
             ReportWorkbook.Save(UserRole.Economist, path, summary.Snapshot(), summary.FilterLabel, true);
             CheckWorkbook(path, 2, 0, 0m, true, summary.FilterLabel);

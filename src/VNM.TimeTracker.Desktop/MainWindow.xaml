@@ -176,11 +176,11 @@
          <StackPanel Margin="18,20,18,0">
           <DockPanel Margin="0,0,0,16">
            <Button x:Name="ExportButton" DockPanel.Dock="Right" Visibility="{Binding Economist, Converter={StaticResource Visible}}"
-                   IsEnabled="{Binding Summary.CanExport}" Click="ExportReport" AutomationProperties.Name="Сохранить отчёт Excel"
+                   IsEnabled="{Binding Summary.CanExport}" Click="ExportReport" AutomationProperties.Name="Сохранить отчёт Excel, JSON или XML"
                    ToolTip="Сохранить итоги и завершённые работы по выбранным заказам">
             <StackPanel Orientation="Horizontal">
              <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;" Margin="0,0,9,0"/>
-             <TextBlock Text="Сохранить в Excel"/>
+             <TextBlock Text="Сохранить отчёт"/>
             </StackPanel>
            </Button>
            <TextBlock FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Heading}"/>

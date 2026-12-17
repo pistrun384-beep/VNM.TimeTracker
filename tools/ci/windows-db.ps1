@@ -41,6 +41,15 @@ try {
                 }
             }
         }
+        ./database.ps1 -Status -Port 55432 -Bin $bin
+        ./database.ps1 -Backup -Port 55432 -Bin $bin
+        Invoke-Checked psql ($db + 'INSERT INTO "Order" ("Number","Designation","Name","IsCompleted") VALUES (''TEST-ci'',''CI'',''Sample'',false)')
+        foreach ($answer in 'cancel','DELETE TEST-ci') {
+            $answer | pwsh -NoProfile -File ./database.ps1 -ClearTestData -Number TEST-ci -Port 55432 -Bin $bin
+            if ($LASTEXITCODE) { throw 'Cleanup failed' }
+            $left = Invoke-Checked psql ($db + 'SELECT count(*) FROM "Order"')
+            if ([int]$left -ne [int]($answer -eq 'cancel')) { throw 'Unexpected cleanup result' }
+        }
         Write-Host 'OK: setup.ps1 first install and repeat with persisted key and data'
     } finally { $env:LOCALAPPDATA = $originalProfile }
     $project = 'tests/VNM.TimeTracker.DatabaseSmoke'
