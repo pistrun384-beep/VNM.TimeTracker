@@ -153,6 +153,35 @@ internal static class Program
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Layout(window);
             Require(picker.IsDropDownOpen, "Calendar button");
+            var popup = (System.Windows.Controls.Primitives.Popup)picker.Template.FindName("PART_Popup", picker);
+            var calendar = (Calendar)popup.Child;
+            var panel = (Control)calendar.Template.FindName("PART_CalendarItem", calendar);
+            Grid View(string name) => (Grid)panel.Template.FindName(name, panel);
+            async Task Click(string name)
+            {
+                var control = (Button)panel.Template.FindName(name, panel);
+                control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Layout(window);
+            }
+            var days = View("PART_MonthView");
+            Require(days.IsVisible && days.ActualWidth >= 280 && days.Children.Count == 49, "Calendar layout");
+            await Click("PART_NextButton");
+            Require(calendar.DisplayDate.Month == 1 && calendar.DisplayDate.Year == 2027, "Next month");
+            await Click("PART_PreviousButton");
+            Require(calendar.DisplayDate.Month == 12 && calendar.DisplayDate.Year == 2026, "Previous month");
+            await Click("PART_HeaderButton");
+            Require(calendar.DisplayMode == CalendarMode.Year && View("PART_YearView").IsVisible, "Month grid");
+            await Click("PART_HeaderButton");
+            Require(calendar.DisplayMode == CalendarMode.Decade, "Year grid");
+            calendar.DisplayMode = CalendarMode.Month;
+            await Layout(window);
+            var day = days.Children.OfType<System.Windows.Controls.Primitives.CalendarDayButton>()
+                .Single(d => d.DataContext is DateTime date && date == new DateTime(2026, 12, 18));
+            day.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Layout(window);
+            Require(picker.SelectedDate == new DateTime(2026, 12, 18) && editor.Text == "18.12.2026",
+                "Selected calendar day");
+            Console.WriteLine("OK: calendar grid, navigation and date selection.");
             picker.IsDropDownOpen = false;
             picker.SelectedDate = null;
             ((Button)window.FindName("ThemeSwitch")).Focus();
