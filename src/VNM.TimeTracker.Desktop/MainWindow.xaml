@@ -1,0 +1,18 @@
+<Window x:Class="VNM.TimeTracker.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="ВНМ · Учёт трудозатрат" Width="980" Height="600" Background="#F3F6FA" FontSize="16" Foreground="#102A43">
+ <StackPanel>
+  <DockPanel Background="#102A43">
+   <ComboBox DockPanel.Dock="Right" Margin="24" Width="180" ItemsSource="{Binding Roles}" SelectedIndex="{Binding RoleIndex}"/>
+   <TextBlock Margin="24" Foreground="White" FontSize="22" Text="ВНМ    /    Учёт трудозатрат"/>
+  </DockPanel>
+  <TextBlock Margin="32,32,32,8" FontSize="30" Text="Заказ № 1 · Реактор"/>
+  <TextBlock Margin="32,0" Text="{Binding Hint}" Foreground="#005BAA"/>
+  <DataGrid Margin="32" ItemsSource="{Binding Rows}" IsReadOnly="True" AutoGenerateColumns="False" RowHeight="48" ColumnHeaderHeight="40" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DEE6EE">
+   <DataGrid.Columns>
+    <DataGridTextColumn Header="Работа" Binding="{Binding Name}" Width="*"/>
+    <DataGridTextColumn Header="Часы" Binding="{Binding Hours}" Width="110"/>
+   </DataGrid.Columns>
+  </DataGrid>
+  <TextBlock Margin="32,0" HorizontalAlignment="Right" FontSize="24" Text="{Binding Summary}"/>
+ </StackPanel>
+</Window>

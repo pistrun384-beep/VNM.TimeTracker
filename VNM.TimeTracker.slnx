@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/VNM.TimeTracker.Domain/VNM.TimeTracker.Domain.csproj" />
+  <Project Path="src/VNM.TimeTracker.Application/VNM.TimeTracker.Application.csproj" />
+  <Project Path="src/VNM.TimeTracker.Infrastructure/VNM.TimeTracker.Infrastructure.csproj" />
+  <Project Path="src/VNM.TimeTracker.Desktop/VNM.TimeTracker.Desktop.csproj" />
+  <Project Path="tests/VNM.TimeTracker.Tests/VNM.TimeTracker.Tests.csproj" />
+</Solution>
