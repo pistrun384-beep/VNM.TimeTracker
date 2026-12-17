@@ -24,12 +24,12 @@ public partial class MainWindow : Window
         {
             isDemo = true;
             var demo = new DemoServices();
-            model = new MainViewModel(demo, demo, demo, demo, demo);
+            model = new MainViewModel(demo, demo, demo, demo, demo, demo);
         }
         else
         {
             var postgres = new PostgresServices();
-            model = new MainViewModel(postgres, postgres, postgres, postgres, postgres);
+            model = new MainViewModel(postgres, postgres, postgres, postgres, postgres, new PostgresRoleQueries());
             StorageMode.Text = "Режим PostgreSQL";
         }
         DataContext = model;
@@ -78,6 +78,7 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel { Economist: true, Busy: false, Ready: true } model ||
             !model.Summary.CanExport) return;
 
+        long version = model.RoleVersion;
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить отчёт по трудозатратам",
@@ -87,7 +88,7 @@ public partial class MainWindow : Window
             AddExtension = true,
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(this) != true || !model.CanExport(version) || model.Busy) return;
         model.SuccessNotice = false;
         model.Message = "";
         if (!string.Equals(Path.GetExtension(dialog.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
@@ -102,19 +103,26 @@ public partial class MainWindow : Window
         model.Busy = true;
         try
         {
-            await Task.Run(() => ReportWorkbook.Save(path, orders, caption, isDemo));
+            await Task.Run(() => ReportWorkbook.Save(path, orders, caption, isDemo,
+                commit => Dispatcher.Invoke(() =>
+                {
+                    if (model.CanExport(version)) commit();
+                })));
+            if (model.RoleVersion != version) return;
             model.SuccessNotice = true;
             model.Message = $"Отчёт сохранён в {path}";
         }
         catch (InvalidDataException ex)
         {
+            if (model.RoleVersion != version) return;
             model.Message = ex.Message;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            if (model.RoleVersion != version) return;
             model.Message = "Не удалось записать отчёт. Закройте файл в Excel или выберите другую папку.";
         }
-        finally { model.Busy = false; }
+        finally { if (model.RoleVersion == version) model.Busy = false; }
     }
 
     private void ToggleTheme(object sender, RoutedEventArgs e)

@@ -24,11 +24,12 @@ public partial class MainViewModel
 
     private void RememberDraft(Order? order)
     {
-        if (order != null) drafts[order.Number] = CurrentDraft();
+        if (Engineer && order != null) drafts[order.Number] = CurrentDraft();
     }
 
     private void OpenEditor(Order? order)
     {
+        if (!Engineer) order = null;
         if (order != null && drafts.Remove(order.Number, out var draft))
         {
             editorDay = draft.DefaultDay;

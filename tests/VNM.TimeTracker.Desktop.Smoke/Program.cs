@@ -411,16 +411,18 @@ internal static class Program
                 !ReportWorkbook.FileName(false).StartsWith("ДЕМО_"), "Mode in filename");
             ReportWorkbook.Save(path, summary.Snapshot(), summary.FilterLabel, true);
             CheckWorkbook(path, 2, 4, 90.5m, true, summary.FilterLabel);
+            await CheckRoleIsolation(summary.Snapshot(), path);
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
             await CheckSearch(window, summary.Snapshot()[0]);
             await CheckNavigation(window, summary.Snapshot());
 
-            summary.Query = vm.Executor!.FullName;
+            var employeeName = summary.CompletedWorks.Single(r => r.Work.OrderNumber == "T-2").EmployeeName;
+            summary.Query = employeeName;
             summary.SelectOnly("T-2");
             Require(!summary.HasFilters && summary.SelectedCount == 1, "Drilldown clears filters");
             summary.SelectAllCommand.Execute(null);
-            summary.Query = vm.Executor.FullName;
+            summary.Query = employeeName;
             Require(summary.RowCount == 1 && summary.TotalHours == 2.5m, "Employee filter");
             var snapshot = summary.Snapshot();
             ReportWorkbook.Save(path, snapshot, summary.FilterLabel, false);
@@ -437,8 +439,23 @@ internal static class Program
     }
 
     private sealed class TestServices(OrderReport[] data) :
-        IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService
+        IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService, IRoleQueries
     {
+        public Task<IReadOnlyList<OrderReport>>? PendingReport { get; set; }
+        public int ReportReads { get; private set; }
+        public int JournalReads { get; private set; }
+        public Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role) =>
+            Task.FromResult<IReadOnlyList<OverviewWork>>(data.SelectMany(o => o.Rows)
+                .Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name,
+                    r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray());
+
+        public async Task<IReadOnlyList<ReportRow>> JournalAsync(UserRole role, string number)
+        {
+            JournalReads++;
+            var works = await ListAsync(number);
+            return works.Select(w => data.Single(o => o.Order.Number == number).Rows.Single(r => r.Work == w)).ToArray();
+        }
+
         public bool FailRead { get; set; }
         public bool FailReport { get; set; }
         public bool FailJournal { get; set; }
@@ -454,9 +471,12 @@ internal static class Program
         public Task<IReadOnlyList<Order>> ListAsync() => FailRead
             ? throw new IOException("private detail")
             : Task.FromResult<IReadOnlyList<Order>>(data.Select(r => r.Order).ToArray());
-        public Task<IReadOnlyList<OrderReport>> BuildAsync(IReadOnlyCollection<string> numbers) =>
-            FailReport ? throw new InvalidOperationException("private detail")
-                : Task.FromResult<IReadOnlyList<OrderReport>>(data);
+        public Task<IReadOnlyList<OrderReport>> BuildAsync(IReadOnlyCollection<string> numbers)
+        {
+            ReportReads++;
+            return PendingReport ?? (FailReport ? throw new InvalidOperationException("private detail")
+                : Task.FromResult<IReadOnlyList<OrderReport>>(data));
+        }
         Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
         Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
             Task.FromResult<IReadOnlyList<WorkType>>([new(1, "КД"), new(2, "Архив")]);
@@ -479,10 +499,47 @@ internal static class Program
         }
     }
 
+    private static async Task CheckRoleIsolation(OrderReport[] data, string path)
+    {
+        var service = new TestServices(data);
+        var vm = new MainViewModel(service, service, service, service, service, service);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Require(service.ReportReads == 0 && vm.Dashboard.TopOrders.First().TotalHours == 88m, "Independent top orders");
+        var pending = new TaskCompletionSource<IReadOnlyList<OrderReport>>();
+        service.PendingReport = pending.Task;
+        vm.RoleIndex = 2;
+        var slow = vm.RoleChange;
+        Require(vm.Busy && !vm.Rows.Any() && service.JournalReads == 1, "Economist skips journal");
+        vm.RoleIndex = 1;
+        await vm.RoleChange;
+        pending.SetResult(data);
+        await slow;
+        Require(vm.Engineer && vm.Ready && !vm.Summary.CanExport && vm.Summary.Choices.Length == 0 &&
+            vm.Rows.Any(), "Ignore stale report");
+        service.PendingReport = null;
+        vm.TaskName = "Черновик";
+        vm.RoleIndex = 2;
+        await vm.RoleChange;
+        Require(vm.TaskName == "" && vm.Engineers.Length == 0 && vm.Summary.CanExport, "Private draft");
+        long token = vm.RoleVersion;
+        var snapshot = vm.Summary.Snapshot();
+        var original = File.ReadAllBytes(path);
+        ReportWorkbook.Save(path, snapshot, "", true, commit =>
+        {
+            vm.RoleIndex = 1;
+            if (vm.CanExport(token)) commit();
+        });
+        Require(original.SequenceEqual(File.ReadAllBytes(path)) && vm.TaskName == "Черновик" &&
+            vm.Summary.TotalHours == 0 && !vm.Summary.CanExport, "Revoke export and restore draft");
+        vm.RoleIndex = -1;
+        Require(!vm.Ready && !vm.Rows.Any() && !vm.Items.Any() && !vm.Editable, "Unknown role denied");
+        Console.WriteLine("OK: isolated roles, stale report, drafts, revoked Excel replacement.");
+    }
+
     private static async Task CheckRecovery(OrderReport[] data, string path)
     {
         var service = new TestServices(data);
-        var vm = new MainViewModel(service, service, service, service, service) { RoleIndex = 2 };
+        var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 2 };
         var s = vm.Summary;
         Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
         await Refresh();
@@ -515,7 +572,7 @@ internal static class Program
     {
         var original = window.DataContext;
         var service = new TestServices(data);
-        var vm = new MainViewModel(service, service, service, service, service);
+        var vm = new MainViewModel(service, service, service, service, service, service);
         await vm.RefreshCommand.ExecuteAsync(null);
         vm.NavigateCommand.Execute("workspace");
         var list = (ListBox)window.FindName("OrderList");
@@ -562,13 +619,10 @@ internal static class Program
             var line = previous.Rows.Single();
             var updated = line with { Work = line.Work with { Hours = 4m } };
             data[index] = new OrderReport(previous.Order, [updated], 4m);
-            vm.Summary.SelectOnly("1");
             vm.HighlightedOrder = vm.Items.Single(o => o.Number == "T-2");
             await Layout(window);
             Require(vm.Total == "4 ч" && vm.Overall == "92 ч" && vm.Dashboard.Hours == "92 ч" &&
-                vm.Summary.TotalHours == 88m && vm.Summary.SelectedCount == 1, "Refresh totals, retain selection");
-            vm.Summary.SelectAllCommand.Execute(null);
-            Require(vm.Summary.TotalHours == 92m, "Report includes external change");
+                vm.Summary.SelectedCount == 0 && service.ReportReads == 0, "Refresh totals without report");
             Console.WriteLine("OK: repeated alerts, export access, late errors and synchronized totals.");
             vm.Busy = true;
             await Layout(window);
@@ -586,7 +640,7 @@ internal static class Program
     private static async Task CheckEditor(OrderReport[] data)
     {
         var service = new TestServices(data);
-        var vm = new MainViewModel(service, service, service, service, service) { RoleIndex = 1 };
+        var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 1 };
         Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
         void Select(string number) => vm.HighlightedOrder = vm.Items.Single(o => o.Number == number);
         var day = new DateTime(2026, 12, 12);
@@ -634,7 +688,7 @@ internal static class Program
         var row = vm.Rows.Single();
         Require(Equals(row.GetType().GetProperty("EmployeeName")!.GetValue(row),
             data.Single(r => r.Order.Number == "T-2").Rows.Single().EmployeeName),
-            "Historical employee name from report");
+            "Historical employee name from journal");
 
         vm.Executor = vm.Engineers.Single();
         service.FailRead = true;
@@ -673,7 +727,7 @@ internal static class Program
 
         // Exercise the real grid and its bindings, separately from the filter timing.
         var service = new TestServices([large]);
-        var model = new MainViewModel(service, service, service, service, service) { RoleIndex = 2 };
+        var model = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 2 };
         await model.RefreshCommand.ExecuteAsync(null);
         var grid = (DataGrid)window.FindName("Journal");
         try

@@ -18,7 +18,8 @@ public static class ReportWorkbook
     public static string FileName(bool isDemo) =>
         $"{(isDemo ? "ДЕМО_" : "")}ВНМ_Трудозатраты_{DateTime.Now:yyyy-MM-dd_HH-mm}";
 
-    public static void Save(string path, IReadOnlyList<OrderReport> orders, string caption, bool isDemo)
+    public static void Save(string path, IReadOnlyList<OrderReport> orders, string caption, bool isDemo,
+        Action<Action>? authorizeCommit = null)
     {
         string prefix = isDemo ? "ДЕМО · учебные данные   /   " : "";
         if (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows)
@@ -48,7 +49,9 @@ public static class ReportWorkbook
                         r.Work.Finished, r.Work.Hours })),
                     ["Итого по выгрузке", null, null, null, null, null, null, null, orders.Sum(o => o.TotalHours)]);
             }
-            File.Move(temp, path, overwrite: true);
+            void Commit() => File.Move(temp, path, overwrite: true);
+            if (authorizeCommit == null) Commit();
+            else authorizeCommit(Commit);
         }
         finally
         {

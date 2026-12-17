@@ -49,13 +49,18 @@ internal static class Program
 
     private static async Task Verify(MainViewModel vm, bool write)
     {
-        Check(vm.Ready && vm.Engineers.Any() && vm.Types.Any(), "directories");
+        Check(vm.Ready, "manager ready");
+        vm.RoleIndex = 1;
+        await vm.RoleChange;
+        var engineer = vm.Engineers.First();
+        var type = vm.Types.First();
         vm.NavigateCommand.Execute("workspace");
         if (write)
         {
             async Task Create(string number)
             {
                 vm.RoleIndex = 0;
+                await vm.RoleChange;
                 vm.Number = number;
                 vm.Title = number == "1" ? "Реактор" : "Заказ " + number;
                 vm.Designation = "КД";
@@ -66,6 +71,7 @@ internal static class Program
             async Task Add(string hours, WorkState state = WorkState.Completed)
             {
                 vm.RoleIndex = 1;
+                await vm.RoleChange;
                 vm.Executor = vm.Engineers.First();
                 vm.SelectedType = vm.Types.First();
                 vm.TaskName = "Работа " + hours;
@@ -79,6 +85,7 @@ internal static class Program
             await Create("1");
             foreach (var hours in new[] { "20", "64", "4" }) await Add(hours);
             vm.RoleIndex = 0;
+            await vm.RoleChange;
             vm.ConfirmCommand.Execute(null);
             await vm.CloseCommand.ExecuteAsync(null);
             Check(vm.Selected?.IsCompleted == true, "close");
@@ -89,13 +96,14 @@ internal static class Program
         }
 
         vm.RoleIndex = 2;
+        await vm.RoleChange;
         var summary = vm.Summary;
         summary.SelectAllCommand.Execute(null);
         Check(summary.TotalHours == 90.5m && vm.Rows.Count() == 4, "90.5 h");
         summary.SelectOnly("1");
         Check(summary.TotalHours == 88m && vm.Rows.Count() == 3, "88 h");
-        Check(summary.CompletedWorks.All(r => r.EmployeeName == vm.Engineers.First().FullName &&
-            r.DepartmentName == vm.Engineers.First().DepartmentName && r.WorkTypeName == vm.Types.First().Name), "details");
+        Check(summary.CompletedWorks.All(r => r.EmployeeName == engineer.FullName &&
+            r.DepartmentName == engineer.DepartmentName && r.WorkTypeName == type.Name), "details");
         summary.SelectOnly("2");
         Check(summary.TotalHours == 2.5m && vm.Rows.Count() == 1, "2.5 h");
         summary.SelectOnly("3");

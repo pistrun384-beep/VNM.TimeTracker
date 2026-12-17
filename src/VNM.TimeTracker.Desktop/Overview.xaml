@@ -150,15 +150,13 @@
                           HeadersVisibility="Column" CanUserReorderColumns="False" CanUserSortColumns="False">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Заказ" Width="100" ElementStyle="{StaticResource Cell}"
-                                            Binding="{Binding Work.OrderNumber, Mode=OneWay}"/>
+                                            Binding="{Binding OrderNumber, Mode=OneWay}"/>
                         <DataGridTextColumn Header="Работа" Width="1.4*" ElementStyle="{StaticResource Cell}"
-                                            Binding="{Binding Work.Name, Mode=OneWay}"/>
-                        <DataGridTextColumn Header="Исполнитель" Width="*" ElementStyle="{StaticResource Cell}"
-                                            Binding="{Binding EmployeeName, Mode=OneWay}"/>
+                                            Binding="{Binding Name, Mode=OneWay}"/>
                         <DataGridTextColumn Header="Окончание" Width="124" ElementStyle="{StaticResource Cell}"
-                                            Binding="{Binding Work.Finished, Mode=OneWay, StringFormat='{}{0:dd.MM.yyyy}'}"/>
+                                            Binding="{Binding Finished, Mode=OneWay, StringFormat='{}{0:dd.MM.yyyy}'}"/>
                         <DataGridTextColumn Header="Часы" Width="110" ElementStyle="{StaticResource Cell}"
-                                            Binding="{Binding Work.Hours, Mode=OneWay, StringFormat='{}{0:0.##}'}"/>
+                                            Binding="{Binding Hours, Mode=OneWay, StringFormat='{}{0:0.##}'}"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </StackPanel>
