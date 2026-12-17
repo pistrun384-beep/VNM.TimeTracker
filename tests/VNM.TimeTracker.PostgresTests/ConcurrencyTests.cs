@@ -23,9 +23,9 @@ public partial class BusinessTests
                 WITH RECURSIVE blocked(pid) AS (
                     SELECT pg_backend_pid()
                     UNION
-                    SELECT a.pid FROM pg_stat_get_activity(NULL) a
+                    SELECT a.pid FROM pg_locks a
                     JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
-                    WHERE a.datid = (SELECT oid FROM pg_database WHERE datname = current_database())
+                    WHERE NOT a.granted
                 )
                 SELECT count(*)::int - 1 AS "Value" FROM blocked
                 """).SingleAsync();
