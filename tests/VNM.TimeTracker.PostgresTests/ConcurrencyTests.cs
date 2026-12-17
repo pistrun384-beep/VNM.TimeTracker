@@ -106,7 +106,7 @@ public partial class BusinessTests
         await tx.CommitAsync();
         await Task.WhenAll(writes);
         var saved = await service.ListAsync(number);
-        Assert.Equal(entries, saved.OrderBy(w => w.Name).Select(w => w with { Id = 0 }).ToArray());
+        Assert.Equal(entries, saved.OrderBy(w => w.Name).ToArray());
         var report = Assert.Single(await service.BuildAsync([number]));
         Assert.Equal(entries.Length, report.Rows.Count);
         Assert.Equal(5.25m, report.TotalHours);
