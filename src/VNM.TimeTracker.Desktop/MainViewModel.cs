@@ -8,6 +8,8 @@ namespace VNM.TimeTracker.Desktop;
 
 public partial class MainViewModel : ObservableObject
 {
+    public const string DuplicateNumberMessage = "Этот номер уже занят.";
+
     private readonly IOrderService orders;
     private readonly IWorkService works;
 
@@ -353,7 +355,7 @@ public partial class MainViewModel : ObservableObject
         if (Items.Any(o => o.Number == order.Number))
         {
             SuccessNotice = false;
-            Message = "Этот номер уже занят.";
+            Message = DuplicateNumberMessage;
             return;
         }
         if (await RunAsync(order.Number, () => orders.CreateAsync(order), "Заказ создан."))

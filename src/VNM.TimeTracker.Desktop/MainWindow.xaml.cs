@@ -10,7 +10,8 @@ namespace VNM.TimeTracker.Desktop;
 
 public partial class MainWindow : Window
 {
-    private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer noticeTimer = new();
+    private int noticeVersion;
 
     private readonly bool isDemo;
 
@@ -35,13 +36,33 @@ public partial class MainWindow : Window
         noticeTimer.Tick += (_, _) =>
         {
             noticeTimer.Stop();
-            if (model.SuccessNotice) model.DismissCommand.Execute(null);
+            if (!SystemParameters.ClientAreaAnimation || !Notice.IsVisible)
+            {
+                model.DismissCommand.Execute(null);
+                return;
+            }
+
+            var version = noticeVersion;
+            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(200));
+            fade.Completed += (_, _) =>
+            {
+                if (version == noticeVersion) model.DismissCommand.Execute(null);
+            };
+            Notice.BeginAnimation(OpacityProperty, fade);
         };
         model.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(model.Message)) return;
+            noticeVersion++;
             noticeTimer.Stop();
-            if (model.SuccessNotice && model.Message.Length > 0) noticeTimer.Start();
+            Notice.BeginAnimation(OpacityProperty, null);
+            if (model.Message.Length == 0) return;
+            if (Notice.IsVisible) FadeInNotice();
+            if (model.SuccessNotice || model.Message == MainViewModel.DuplicateNumberMessage)
+            {
+                noticeTimer.Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7);
+                noticeTimer.Start();
+            }
         };
         Closing += (_, args) =>
         {
@@ -120,10 +141,15 @@ public partial class MainWindow : Window
 
     private void Reveal(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (e.NewValue is not true || !SystemParameters.ClientAreaAnimation) return;
-        var panel = (UIElement)sender;
-        panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+        if (e.NewValue is true) FadeInNotice();
+    }
+
+    private void FadeInNotice()
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        Notice.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))
         {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
             FillBehavior = FillBehavior.Stop
         });
     }

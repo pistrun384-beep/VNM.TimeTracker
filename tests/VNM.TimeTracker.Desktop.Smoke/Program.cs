@@ -41,6 +41,7 @@ internal static class Program
                 vm.NavigateCommand.Execute("workspace");
                 await Layout(window);
                 Require(Text(window).Contains("Новый заказ"), "Manager page");
+                await CheckDuplicateNotice(window, vm);
                 vm.Number = "T-2";
                 vm.Designation = "КД";
                 vm.Title = "Второй заказ";
@@ -91,6 +92,35 @@ internal static class Program
             }
         }, DispatcherPriority.ApplicationIdle);
         return app.Run();
+    }
+
+    private static async Task CheckDuplicateNotice(MainWindow window, MainViewModel vm)
+    {
+        var list = (ListBox)window.FindName("OrderList");
+        var notice = (Border)window.FindName("Notice");
+        var journal = (DataGrid)window.FindName("Journal");
+        Point Position(FrameworkElement element) => element.TranslatePoint(new Point(), window);
+        var left = Position(list);
+        var right = Position(journal);
+        bool Stable() => Position(list) == left && Position(journal) == right;
+        vm.Number = "1";
+        vm.Title = "Проверка";
+        vm.Designation = "КД";
+        await vm.CreateCommand.ExecuteAsync(null);
+        await Layout(window);
+        Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(), "Duplicate overlay");
+        vm.DismissCommand.Execute(null);
+        await Layout(window);
+        Require(!notice.IsVisible && Stable(), "Dismiss overlay without moving form");
+        await vm.CreateCommand.ExecuteAsync(null);
+        await Task.Delay(500);
+        await Layout(window);
+        Require(notice.IsVisible && notice.Opacity > .99 && Stable(), "Visible duplicate notice");
+        await Task.Delay(8000);
+        await Layout(window);
+        Require(!notice.IsVisible && vm.Message == "" && Stable() && vm.Number == "1",
+            "Auto-dismiss duplicate without layout or form changes");
+        Console.WriteLine("OK: duplicate overlay, stable list and journal, manual and automatic dismissal.");
     }
 
     private static async Task CheckDates(MainWindow window, App app)

@@ -80,31 +80,7 @@
                        Text="Демо-режим   ·   После выхода изменения будут потеряны"/>
         </DockPanel>
     </Border>
-    <Border DockPanel.Dock="Top" Padding="22,10" x:Name="Notice" IsVisibleChanged="Reveal"
-            AutomationProperties.LiveSetting="Polite">
-        <Border.Style>
-            <Style TargetType="Border">
-                <Setter Property="Background" Value="{DynamicResource AlertFill}"/>
-                <Setter Property="TextElement.Foreground" Value="{DynamicResource Alert}"/>
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding SuccessNotice}" Value="True">
-                        <Setter Property="Background" Value="{DynamicResource GoodFill}"/>
-                        <Setter Property="TextElement.Foreground" Value="{DynamicResource Good}"/>
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding Message}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-                    <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-                </Style.Triggers>
-            </Style>
-        </Border.Style>
-        <DockPanel>
-            <Button DockPanel.Dock="Right" Height="28" Width="28" Padding="0" Command="{Binding DismissCommand}"
-                    ToolTip="Скрыть уведомление" AutomationProperties.Name="Скрыть уведомление" Background="Transparent"
-                    Foreground="{DynamicResource Ink}">
-                <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE711;"/>
-            </Button>
-            <TextBlock Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"/>
-        </DockPanel>
-    </Border>
+    <Grid>
     <Grid IsEnabled="{Binding Available}">
       <local:Overview Visibility="{Binding Overview, Converter={StaticResource Visible}}"/>
       <DockPanel Visibility="{Binding InWorkspace, Converter={StaticResource Visible}}">
@@ -510,6 +486,35 @@
          </StackPanel>
         </ScrollViewer>
       </DockPanel>
+    </Grid>
+    <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="16,10"
+            MaxWidth="440" Padding="14,7,7,7" CornerRadius="8" BorderThickness="1" x:Name="Notice" IsVisibleChanged="Reveal"
+            AutomationProperties.LiveSetting="Polite">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="{DynamicResource AlertFill}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Alert}"/>
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource Alert}"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding SuccessNotice}" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource GoodFill}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource Good}"/>
+                        <Setter Property="TextElement.Foreground" Value="{DynamicResource Good}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Message}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Height="28" Width="28" Margin="12,0,0,0" Padding="0" Command="{Binding DismissCommand}"
+                    ToolTip="Скрыть уведомление" AutomationProperties.Name="Скрыть уведомление" Background="Transparent"
+                    Foreground="{DynamicResource Ink}">
+                <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE711;"/>
+            </Button>
+            <TextBlock Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"/>
+        </DockPanel>
+    </Border>
     </Grid>
  </DockPanel>
 </Window>
