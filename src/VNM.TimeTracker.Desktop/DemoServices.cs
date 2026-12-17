@@ -18,7 +18,19 @@ internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeServi
     Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
         Task.FromResult<IReadOnlyList<WorkType>>(types);
 
-    public Task<IReadOnlyList<OrderReport>> BuildAsync(IReadOnlyCollection<string> orderNumbers)
+    public Task<OverviewData> OverviewAsync(UserRole role)
+    {
+        Access.Demand(role, Operation.Overview);
+        return Task.FromResult(OverviewData.FromReports(Project(orders.Select(o => o.Number).ToArray())));
+    }
+
+    public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> orderNumbers)
+    {
+        Access.Demand(role, Operation.Report);
+        return Task.FromResult(Project(orderNumbers));
+    }
+
+    private IReadOnlyList<OrderReport> Project(IReadOnlyCollection<string> orderNumbers)
     {
         var numbers = orderNumbers.ToHashSet();
         var completed = works.Where(w => w.State == WorkState.Completed).ToLookup(w => w.OrderNumber);
@@ -32,20 +44,30 @@ internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeServi
             }).ToArray();
             return new OrderReport(order, rows, rows.Sum(r => r.Work.Hours));
         }).ToArray();
-        return Task.FromResult<IReadOnlyList<OrderReport>>(result);
+        return result;
     }
 
     private readonly List<Order> orders = [new("1", "КД", "Реактор", false)];
     private readonly List<Work> works = [.. Report.Example().Select(w => w.Id == 3 ? w with { WorkTypeId = 2 } : w)];
 
-    public Task<IReadOnlyList<Order>> ListAsync() =>
-        Task.FromResult<IReadOnlyList<Order>>(orders.ToArray());
-
-    public Task<IReadOnlyList<Work>> ListAsync(string orderNumber) =>
-        Task.FromResult<IReadOnlyList<Work>>(works.Where(w => w.OrderNumber == orderNumber).ToArray());
-
-    public Task CreateAsync(Order order)
+    public Task<IReadOnlyList<Order>> ListAsync(UserRole role)
     {
+        Access.Demand(role, Operation.Orders);
+        return Task.FromResult<IReadOnlyList<Order>>(orders.ToArray());
+    }
+
+    public Task<IReadOnlyList<ReportRow>> JournalAsync(UserRole role, string orderNumber)
+    {
+        Access.Demand(role, Operation.Journal);
+        return Task.FromResult<IReadOnlyList<ReportRow>>(works.Where(w => w.OrderNumber == orderNumber)
+            .Select(w => new ReportRow(w, employees.Single(e => e.Id == w.EmployeeId).FullName,
+                employees.Single(e => e.Id == w.EmployeeId).DepartmentName,
+                types.Single(t => t.Id == w.WorkTypeId).Name)).ToArray());
+    }
+
+    public Task CreateAsync(UserRole role, Order order)
+    {
+        Access.Demand(role, Operation.Create);
         if (order.IsCompleted || string.IsNullOrWhiteSpace(order.Number) || order.Number != order.Number.Trim()
             || string.IsNullOrWhiteSpace(order.Name) || string.IsNullOrWhiteSpace(order.Designation))
             throw new ArgumentException();
@@ -58,15 +80,17 @@ internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeServi
     private Order OpenOrder(string number) =>
         orders.Single(o => o.Number == number && !o.IsCompleted);
 
-    public Task CompleteAsync(string number)
+    public Task CompleteAsync(UserRole role, string number)
     {
+        Access.Demand(role, Operation.Close);
         var order = OpenOrder(number);
         orders[orders.IndexOf(order)] = order with { IsCompleted = true };
         return Task.CompletedTask;
     }
 
-    public Task AddAsync(Work work)
+    public Task AddAsync(UserRole role, Work work)
     {
+        Access.Demand(role, Operation.Add);
         if (work.Id != 0 || string.IsNullOrWhiteSpace(work.Name) || !Enum.IsDefined(work.State)
             || work.Hours < 0 || work.Hours > 99999999.99m || decimal.Round(work.Hours, 2) != work.Hours
             || (work.State == WorkState.Completed && work.Hours == 0) || work.Finished < work.Started

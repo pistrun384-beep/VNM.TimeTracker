@@ -1,3 +1,4 @@
+using VNM.TimeTracker.Domain;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -18,8 +19,9 @@ public static class ReportWorkbook
     public static string FileName(bool isDemo) =>
         $"{(isDemo ? "ДЕМО_" : "")}ВНМ_Трудозатраты_{DateTime.Now:yyyy-MM-dd_HH-mm}";
 
-    public static void Save(string path, IReadOnlyList<OrderReport> orders, string caption, bool isDemo)
+    public static void Save(UserRole role, string path, IReadOnlyList<OrderReport> orders, string caption, bool isDemo)
     {
+        Access.Demand(role, Operation.Export);
         string prefix = isDemo ? "ДЕМО · учебные данные   /   " : "";
         if (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows)
             throw new InvalidDataException("Слишком много строк для Excel. Сократите период или число заказов.");

@@ -1,3 +1,4 @@
+using VNM.TimeTracker.Application;
 using Microsoft.Win32;
 using System.IO;
 using System.Windows;
@@ -79,12 +80,14 @@ public partial class MainWindow : Window
         }
 
         string path = dialog.FileName;
+        var role = model.Role;
+        if (!Access.Allows(role, Operation.Export)) return;
         var orders = model.Summary.Snapshot();
         var caption = model.Summary.FilterLabel;
         model.Busy = true;
         try
         {
-            await Task.Run(() => ReportWorkbook.Save(path, orders, caption, isDemo));
+            await Task.Run(() => ReportWorkbook.Save(role, path, orders, caption, isDemo));
             model.SuccessNotice = true;
             model.Message = $"Отчёт сохранён в {path}";
         }

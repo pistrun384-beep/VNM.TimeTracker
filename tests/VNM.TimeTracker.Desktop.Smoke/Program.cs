@@ -73,6 +73,11 @@ internal static class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
                 await CheckReport(window, vm);
+            vm.RoleIndex = 0;
+            await vm.RoleRefresh;
+            Require(!vm.Summary.CanExport && vm.Summary.Choices.Length == 0, "Clear protected report");
+            vm.RoleIndex = 2;
+            await vm.RoleRefresh;
                 vm.NavigateCommand.Execute("overview");
                 app.ApplyTheme(!app.Dark);
                 await Layout(window);
@@ -129,7 +134,22 @@ internal static class Program
         {
             Require(ReportWorkbook.FileName(true).StartsWith("ДЕМО_") &&
                 !ReportWorkbook.FileName(false).StartsWith("ДЕМО_"), "Mode in filename");
-            ReportWorkbook.Save(path, summary.Snapshot(), summary.FilterLabel, true);
+            foreach (var role in new[] { UserRole.Manager, UserRole.Engineer, (UserRole)99 })
+            {
+                void DeniedExport()
+                {
+                    try { ReportWorkbook.Save(role, path, summary.Snapshot(), summary.FilterLabel, true); }
+                    catch (UnauthorizedAccessException) { return; }
+                    throw new Exception("Export allowed for " + role);
+                }
+                DeniedExport();
+                Require(!File.Exists(path), "Denied export created a file");
+                File.WriteAllText(path, "original");
+                DeniedExport();
+                Require(File.ReadAllText(path) == "original", "Denied export replaced a file");
+                File.Delete(path);
+            }
+            ReportWorkbook.Save(UserRole.Economist, path, summary.Snapshot(), summary.FilterLabel, true);
             CheckWorkbook(path, 2, 4, 90.5m, true, summary.FilterLabel);
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
@@ -142,10 +162,10 @@ internal static class Program
             summary.Query = vm.Executor.FullName;
             Require(summary.RowCount == 1 && summary.TotalHours == 2.5m, "Employee filter");
             var snapshot = summary.Snapshot();
-            ReportWorkbook.Save(path, snapshot, summary.FilterLabel, false);
+            ReportWorkbook.Save(UserRole.Economist, path, snapshot, summary.FilterLabel, false);
             CheckWorkbook(path, 2, 1, 2.5m, false, summary.FilterLabel);
             summary.Query = "нет такой работы";
-            ReportWorkbook.Save(path, summary.Snapshot(), summary.FilterLabel, true);
+            ReportWorkbook.Save(UserRole.Economist, path, summary.Snapshot(), summary.FilterLabel, true);
             CheckWorkbook(path, 2, 0, 0m, true, summary.FilterLabel);
             summary.ClearSelectionCommand.Execute(null);
             Require(!summary.CanExport && summary.TotalHours == 0, "Empty selection");
@@ -169,22 +189,23 @@ internal static class Program
             new(4, "Инженер Б", "Инженер", "Отдел Б", UserRole.Engineer, true)
         ];
 
-        public Task<IReadOnlyList<Order>> ListAsync() => FailRead
+        public Task<IReadOnlyList<Order>> ListAsync(UserRole role) => FailRead
             ? throw new IOException("private detail")
             : Task.FromResult<IReadOnlyList<Order>>(data.Select(r => r.Order).ToArray());
-        public Task<IReadOnlyList<OrderReport>> BuildAsync(IReadOnlyCollection<string> numbers) =>
+        public Task<OverviewData> OverviewAsync(UserRole role) => Task.FromResult(OverviewData.FromReports(data));
+        public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> numbers) =>
             FailReport ? throw new InvalidOperationException("private detail")
                 : Task.FromResult<IReadOnlyList<OrderReport>>(data);
         Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
         Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
             Task.FromResult<IReadOnlyList<WorkType>>([new(1, "КД"), new(2, "Архив")]);
-        public Task<IReadOnlyList<Work>> ListAsync(string number) => FailJournal
+        public Task<IReadOnlyList<ReportRow>> JournalAsync(UserRole role, string number) => FailJournal
             ? throw new IOException("private detail")
-            : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
-                .Rows.Select(r => r.Work).ToArray());
-        public Task CreateAsync(Order order) => throw new NotSupportedException();
-        public Task CompleteAsync(string number) => throw new NotSupportedException();
-        public Task AddAsync(Work work)
+            : Task.FromResult<IReadOnlyList<ReportRow>>(data.Single(r => r.Order.Number == number)
+                .Rows);
+        public Task CreateAsync(UserRole role, Order order) => throw new NotSupportedException();
+        public Task CompleteAsync(UserRole role, string number) => throw new NotSupportedException();
+        public Task AddAsync(UserRole role, Work work)
         {
             Writes++;
             if (RejectAndClose)
@@ -218,7 +239,7 @@ internal static class Program
         await Refresh();
         Require(vm.Ready && s.CanExport && s.Snapshot().Single().Order.Number == "1" &&
             s.TotalHours == 88m && vm.Rows.Count() == 3, "Restore selected order");
-        ReportWorkbook.Save(path, s.Snapshot(), s.FilterLabel, true);
+        ReportWorkbook.Save(UserRole.Economist, path, s.Snapshot(), s.FilterLabel, true);
         CheckWorkbook(path, 1, 3, 88m, true, s.FilterLabel, "1");
         s.ClearSelectionCommand.Execute(null);
         service.FailReport = true;

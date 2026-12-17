@@ -88,7 +88,9 @@ internal static class Program
             await Create("3");
         }
 
+        Check(vm.Summary.Choices.Length == 0, "no report for manager");
         vm.RoleIndex = 2;
+        await vm.RoleRefresh;
         var summary = vm.Summary;
         summary.SelectAllCommand.Execute(null);
         Check(summary.TotalHours == 90.5m && vm.Rows.Count() == 4, "90.5 h");
