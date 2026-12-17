@@ -52,6 +52,7 @@ public partial class BusinessTests
     public async Task InvalidOrdersAreRejected()
     {
         foreach (var order in new[] { OrderData with { Number = " " }, OrderData with { Number = number + " " },
+                     OrderData with { Designation = "  " }, OrderData with { Designation = "" },
                      OrderData with { Name = " " }, OrderData with { IsCompleted = true } })
             await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(UserRole.Manager, order));
     }
