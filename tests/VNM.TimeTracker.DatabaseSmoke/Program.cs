@@ -1,0 +1,114 @@
+using Microsoft.EntityFrameworkCore;
+using System.Windows.Threading;
+using VNM.TimeTracker.Desktop;
+using VNM.TimeTracker.Domain;
+using VNM.TimeTracker.Infrastructure;
+
+internal static class Program
+{
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            args is not [ "write" or "read" or "offline" ]) return 2;
+        var mode = args[0];
+        var port = mode == "offline" ? 1 : 55432;
+        Environment.SetEnvironmentVariable("VNM_CONNECTION",
+            $"Host=127.0.0.1;Port={port};Database=vnm_ci;Username=postgres;Timeout=3");
+        if (mode == "write")
+        {
+            using var db = ProductionContext.FromEnvironment();
+            db.Database.Migrate();
+        }
+
+        var app = new App();
+        app.InitializeComponent();
+        app.Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                var window = (MainWindow)app.MainWindow;
+                var vm = (MainViewModel)window.DataContext;
+                await vm.RefreshCommand.ExecutionTask!;
+                Check(((System.Windows.Controls.TextBlock)window.FindName("StorageMode")).Text == "Режим PostgreSQL", "mode");
+                if (mode == "offline")
+                    Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Length > 0, "offline without demo");
+                else
+                    await Verify(vm, mode == "write");
+                Console.WriteLine($"OK WPF PostgreSQL: {mode}");
+                app.Shutdown(0);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                app.Shutdown(1);
+            }
+        }, DispatcherPriority.ApplicationIdle);
+        return app.Run();
+    }
+
+    private static async Task Verify(MainViewModel vm, bool write)
+    {
+        Check(vm.Ready && vm.Engineers.Any() && vm.Types.Any(), "directories");
+        vm.NavigateCommand.Execute("workspace");
+        if (write)
+        {
+            async Task Create(string number)
+            {
+                vm.RoleIndex = 0;
+                vm.Number = number;
+                vm.Title = number == "1" ? "Реактор" : "Заказ " + number;
+                vm.Designation = "КД";
+                await vm.CreateCommand.ExecuteAsync(null);
+                Check(vm.Selected?.Number == number, "create " + number);
+            }
+
+            async Task Add(string hours, WorkState state = WorkState.Completed)
+            {
+                vm.RoleIndex = 1;
+                vm.Executor = vm.Engineers.First();
+                vm.SelectedType = vm.Types.First();
+                vm.TaskName = "Работа " + hours;
+                vm.Hours = hours;
+                vm.StateIndex = (int)state;
+                vm.Started = vm.Finished = new DateTime(2026, 12, 10);
+                await vm.AddCommand.ExecuteAsync(null);
+                Check(vm.SuccessNotice, "add " + hours);
+            }
+
+            await Create("1");
+            foreach (var hours in new[] { "20", "64", "4" }) await Add(hours);
+            vm.RoleIndex = 0;
+            vm.ConfirmCommand.Execute(null);
+            await vm.CloseCommand.ExecuteAsync(null);
+            Check(vm.Selected?.IsCompleted == true, "close");
+            await Create("2");
+            await Add("2,5");
+            await Add("1", WorkState.Cancelled);
+            await Create("3");
+        }
+
+        vm.RoleIndex = 2;
+        var summary = vm.Summary;
+        summary.SelectAllCommand.Execute(null);
+        Check(summary.TotalHours == 90.5m && vm.Rows.Count() == 4, "90.5 h");
+        summary.SelectOnly("1");
+        Check(summary.TotalHours == 88m && vm.Rows.Count() == 3, "88 h");
+        Check(summary.CompletedWorks.All(r => r.EmployeeName == vm.Engineers.First().FullName &&
+            r.DepartmentName == vm.Engineers.First().DepartmentName && r.WorkTypeName == vm.Types.First().Name), "details");
+        summary.SelectOnly("2");
+        Check(summary.TotalHours == 2.5m && vm.Rows.Count() == 1, "2.5 h");
+        summary.SelectOnly("3");
+        Check(summary.TotalHours == 0 && !vm.Rows.Any(), "empty");
+        await using var db = ProductionContext.FromEnvironment();
+        Check(await db.Set<Order>().AnyAsync(o => o.Number == "1" && o.IsCompleted), "closed");
+        Check(await db.Set<Work>().CountAsync(w => w.OrderNumber == "1") == 3, "journal");
+        Check(await db.Set<Work>().AnyAsync(w => w.OrderNumber == "2" &&
+            w.State == WorkState.Cancelled && w.Hours == 1m), "cancelled");
+    }
+
+    private static void Check(bool ok, string step)
+    {
+        if (!ok) throw new InvalidOperationException("Failed: " + step);
+    }
+}
