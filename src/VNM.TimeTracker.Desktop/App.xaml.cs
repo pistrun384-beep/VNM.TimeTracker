@@ -25,12 +25,12 @@ public partial class App : System.Windows.Application
         new MainWindow().Show();
     }
 
-    private void ApplyTheme(bool dark)
+    public void ApplyTheme(bool dark)
     {
         var palette = dark ? "Dark" : "Light";
         Resources.MergedDictionaries[0] = new ResourceDictionary
         {
-            Source = new Uri($"pack://application:,,,/Themes/{palette}.xaml", UriKind.Absolute)
+            Source = new Uri($"pack://application:,,,/VNM.TimeTracker.Desktop;component/Themes/{palette}.xaml", UriKind.Absolute)
         };
         Dark = dark;
     }
