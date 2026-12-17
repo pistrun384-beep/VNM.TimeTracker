@@ -12,3 +12,22 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet build VNM.TimeTracker.slnx -c Release
       - run: dotnet test tests/VNM.TimeTracker.Tests -c Release --no-build
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: vnm_ci
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project tools/Setup -- --test
+        env:
+          VNM_CONNECTION: Host=localhost;Database=vnm_ci;Username=postgres;Password=local_ci_only
