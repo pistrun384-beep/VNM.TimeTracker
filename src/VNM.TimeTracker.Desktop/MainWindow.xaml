@@ -197,10 +197,49 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
          <StackPanel Margin="18,20,18,0">
           <DockPanel Margin="0,0,0,16">
-           <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding Heading}"/>
+           <Button DockPanel.Dock="Right" Visibility="{Binding Economist, Converter={StaticResource Visible}}"
+                   IsEnabled="{Binding Summary.CanExport}" Click="ExportReport" AutomationProperties.Name="Сохранить отчёт Excel"
+                   ToolTip="Сохранить итоги и завершённые работы по выбранным заказам">
+            <StackPanel Orientation="Horizontal">
+             <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;" Margin="0,0,9,0"/>
+             <TextBlock Text="Сохранить в Excel"/>
+            </StackPanel>
+           </Button>
+           <TextBlock FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Heading}"/>
           </DockPanel>
           <Border Style="{StaticResource Card}" Visibility="{Binding Economist, Converter={StaticResource Visible}}">
            <StackPanel DataContext="{Binding Summary}">
+            <Grid Margin="0,0,0,14">
+             <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="172"/>
+              <ColumnDefinition Width="172"/>
+              <ColumnDefinition Width="Auto"/>
+             </Grid.ColumnDefinitions>
+             <StackPanel Margin="0,0,14,0">
+              <TextBlock Style="{StaticResource Label}" Text="Работа, исполнитель, подразделение или тип"/>
+              <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Поиск по завершённым работам"/>
+             </StackPanel>
+             <StackPanel Grid.Column="1" Margin="0,0,14,0">
+              <TextBlock Style="{StaticResource Label}" Text="Дата завершения с"/>
+              <DatePicker Height="38" SelectedDate="{Binding FromDate, Mode=TwoWay}"
+                          AutomationProperties.Name="Начало периода отчёта"/>
+             </StackPanel>
+             <StackPanel Grid.Column="2" Margin="0,0,14,0">
+              <TextBlock Style="{StaticResource Label}" Text="По включительно"/>
+              <DatePicker Height="38" SelectedDate="{Binding ToDate, Mode=TwoWay}"
+                          AutomationProperties.Name="Конец периода отчёта"/>
+             </StackPanel>
+             <Button Grid.Column="3" Content="Сбросить фильтры" Style="{StaticResource Secondary}"
+                     VerticalAlignment="Bottom" Command="{Binding ResetFiltersCommand}" IsEnabled="{Binding HasFilters}"/>
+            </Grid>
+            <Border CornerRadius="7" Padding="12,9" Margin="0,0,0,12" Background="{DynamicResource AlertFill}"
+                    Visibility="{Binding InvalidPeriod, Converter={StaticResource Visible}}">
+             <TextBlock Text="Начало периода должно быть раньше окончания или совпадать с ним."
+                        Foreground="{DynamicResource Alert}"/>
+            </Border>
+            <Border Background="{DynamicResource Line}" Height="1" Margin="0,0,0,12"/>
             <DockPanel Margin="0,0,0,14">
              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
               <Button Content="Выбрать все" Command="{Binding SelectAllCommand}"/>
@@ -211,12 +250,16 @@
               <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Good}" FontSize="26"
                          Text="{Binding TotalHours, StringFormat='{}{0:0.##} ч'}"/>
              </StackPanel>
-             <StackPanel Margin="24,0,0,0">
+             <StackPanel DockPanel.Dock="Left" Margin="18,0,28,0">
               <TextBlock Style="{StaticResource Label}" Text="Выбрано заказов"/>
               <TextBlock FontSize="26" FontWeight="SemiBold">
                <Run Text="{Binding SelectedCount, Mode=OneWay}"/>
                <Run Foreground="{DynamicResource Muted}" FontSize="16" Text="{Binding Choices.Length, Mode=OneWay, StringFormat='из {0}'}"/>
               </TextBlock>
+             </StackPanel>
+             <StackPanel>
+              <TextBlock Style="{StaticResource Label}" Text="Работ в отчёте"/>
+              <TextBlock FontSize="26" FontWeight="SemiBold" Text="{Binding RowCount}"/>
              </StackPanel>
             </DockPanel>
             <Grid Background="{DynamicResource Soft}" Height="40">

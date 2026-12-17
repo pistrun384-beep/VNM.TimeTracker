@@ -1,3 +1,6 @@
+using System.IO;
+using System.IO.Compression;
+using System.Xml.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -47,6 +50,7 @@ internal static class Program
                 vm.Executor = vm.Engineers.Last();
                 vm.SelectedType = vm.Types.Last();
                 vm.TaskName = "Проверка чертежей";
+                vm.Started = vm.Finished = new DateTime(2026, 12, 12);
                 vm.Hours = "2,5";
                 await vm.AddCommand.ExecuteAsync(null);
                 await Layout(window);
@@ -54,6 +58,7 @@ internal static class Program
                 vm.RoleIndex = 2;
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
+                await CheckReport(window, vm);
                 vm.NavigateCommand.Execute("overview");
                 app.ApplyTheme(!app.Dark);
                 await Layout(window);
@@ -71,6 +76,73 @@ internal static class Program
             }
         }, DispatcherPriority.ApplicationIdle);
         return app.Run();
+    }
+
+    private static async Task CheckReport(MainWindow window, MainViewModel vm)
+    {
+        var summary = vm.Summary;
+        var day = new DateTime(2026, 12, 12);
+        summary.FromDate = summary.ToDate = day;
+        await Layout(window);
+        Require(summary.TotalHours == 2.5m && summary.RowCount == 1 && Text(window).Contains("2,5 ч"),
+            "Inclusive period");
+        Require(vm.Overall == "90,5 ч" && summary.CanExport, "Unfiltered overall");
+        summary.Query = "несуществующая работа";
+        Require(summary.RowCount == 0 && summary.TotalHours == 0m, "Empty results");
+        summary.Query = "ЧЕРТЕЖЕЙ";
+        Require(summary.TotalHours == 2.5m, "Case-insensitive work filter");
+        summary.ToDate = day.AddDays(-1);
+        Require(summary.InvalidPeriod && !summary.CanExport, "Reversed period");
+        summary.ResetFiltersCommand.Execute(null);
+        Require(summary.TotalHours == 90.5m && summary.RowCount == 4, "Reset filters");
+
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            ReportWorkbook.Save(path, summary.Snapshot(), summary.FilterLabel);
+            CheckWorkbook(path, 2, 4, 90.5m);
+
+            summary.Query = vm.Executor!.FullName;
+            summary.SelectOnly("T-2");
+            Require(!summary.HasFilters && summary.SelectedCount == 1, "Drilldown clears filters");
+            summary.SelectAllCommand.Execute(null);
+            summary.Query = vm.Executor.FullName;
+            Require(summary.RowCount == 1 && summary.TotalHours == 2.5m, "Employee filter");
+            var snapshot = summary.Snapshot();
+            ReportWorkbook.Save(path, snapshot, summary.FilterLabel);
+            CheckWorkbook(path, 2, 1, 2.5m);
+            summary.ClearSelectionCommand.Execute(null);
+            Require(!summary.CanExport && summary.TotalHours == 0, "Empty selection");
+            summary.SelectAllCommand.Execute(null);
+            Console.WriteLine("OK: WPF filters, employee search, XLSX sheets, numeric values and replacement.");
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static void CheckWorkbook(string path, int orders, int works, decimal total)
+    {
+        using var archive = ZipFile.OpenRead(path);
+        XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        XDocument Read(string part)
+        {
+            using var stream = archive.GetEntry(part)!.Open();
+            return XDocument.Load(stream);
+        }
+        Require(Read("xl/workbook.xml").Descendants(ns + "sheet").Select(s => (string?)s.Attribute("name"))
+            .SequenceEqual(new[] { "Заказы", "Работы" }), "Sheet names");
+        foreach (var (index, count, column) in new[] { (1, orders, "F"), (2, works, "I") })
+        {
+            var sheet = Read($"xl/worksheets/sheet{index}.xml");
+            var rows = sheet.Descendants(ns + "row").ToArray();
+            Require(rows.Length == count + 4 && !sheet.Descendants(ns + "f").Any(), "Workbook rows");
+            var cells = rows.Skip(3).SelectMany(r => r.Elements(ns + "c"))
+                .Where(c => ((string)c.Attribute("r")!).StartsWith(column, StringComparison.Ordinal))
+                .Select(c => (decimal)c.Element(ns + "v")!).ToArray();
+            Require(cells.Length == count + 1 && cells[^1] == total && cells[..^1].Sum() == total, "Numeric totals");
+            if (index == 2)
+                Require(rows[3].Elements(ns + "c").Any(c => (string?)c.Attribute("s") == "5" &&
+                    c.Element(ns + "v") != null), "Date cells");
+        }
     }
 
     private static async Task Layout(Window window)

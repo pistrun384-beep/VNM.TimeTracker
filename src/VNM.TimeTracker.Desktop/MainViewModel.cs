@@ -103,8 +103,13 @@ public partial class MainViewModel : ObservableObject
     public bool Economist => RoleIndex == 2;
     public bool ShowSingleOrder => !Economist;
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
-    public string EmptyHint => Economist && Summary.SelectedCount == 0
-        ? "Выберите заказы для отчёта" : "Нет работ для отображения";
+    public string EmptyHint => Economist ? Summary switch
+    {
+        { InvalidPeriod: true } => "Проверьте даты отчёта",
+        { SelectedCount: 0 } => "Выберите заказы для отчёта",
+        { HasFilters: true } => "Нет работ по заданным условиям. Измените даты или сбросьте фильтры.",
+        _ => "В выбранных заказах ещё нет завершённых работ"
+    } : "Нет работ для отображения";
     public ReportSelection Summary { get; } = new();
     public bool Editable => Ready && Selected is { IsCompleted: false };
     public bool NeedsEnd => StateIndex is (int)WorkState.Completed or (int)WorkState.Cancelled;
@@ -116,8 +121,8 @@ public partial class MainViewModel : ObservableObject
     {
         null => "Нет заказа", { IsCompleted: true } => "Закрыт", _ => "Открыт"
     };
-    public string Total => Selected is null ? "—" : Format(Summary.Choices.FirstOrDefault(c => c.Order.Number == Selected.Number)?.Hours ?? 0m);
-    public string Overall => Format(Summary.Choices.Sum(c => c.Hours));
+    public string Total => Selected is null ? "—" : Format(Summary.Choices.FirstOrDefault(c => c.Order.Number == Selected.Number)?.AllHours ?? 0m);
+    public string Overall => Dashboard.Hours;
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
     public IEnumerable<object> Rows => Economist

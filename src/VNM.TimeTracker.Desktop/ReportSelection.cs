@@ -9,8 +9,18 @@ public sealed class OrderChoice(OrderReport report, bool included) : ObservableO
 {
     private bool isIncluded = included;
     public Order Order { get; } = report.Order;
-    public IReadOnlyList<ReportRow> Completed { get; } = report.Rows;
-    public decimal Hours { get; } = report.TotalHours;
+    private readonly OrderReport original = report;
+    public decimal AllHours => original.TotalHours;
+    public IReadOnlyList<ReportRow> Completed { get; private set; } = report.Rows;
+    public decimal Hours { get; private set; } = report.TotalHours;
+
+    internal void Filter(Func<ReportRow, bool>? matches)
+    {
+        Completed = matches == null ? original.Rows : original.Rows.Where(matches).ToArray();
+        Hours = matches == null ? AllHours : Completed.Sum(r => r.Work.Hours);
+        OnPropertyChanged(nameof(Completed));
+        OnPropertyChanged(nameof(Hours));
+    }
     public string Label => $"№ {Order.Number}  ·  {Order.Name}";
     public string Status => Order.IsCompleted ? "Закрыт" : "Открыт";
 
@@ -30,6 +40,51 @@ public partial class ReportSelection : ObservableObject
     public decimal TotalHours => Choices.Where(c => c.IsIncluded).Sum(c => c.Hours);
     public IEnumerable<ReportRow> CompletedWorks => Choices.Where(c => c.IsIncluded).SelectMany(c => c.Completed);
 
+    [ObservableProperty] private DateTime? fromDate;
+    [ObservableProperty] private DateTime? toDate;
+    [ObservableProperty] private string query = "";
+
+    public bool InvalidPeriod => FromDate?.Date > ToDate?.Date;
+    public bool HasFilters => FromDate != null || ToDate != null || !string.IsNullOrWhiteSpace(Query);
+    public bool CanExport => !InvalidPeriod && SelectedCount > 0;
+    public int RowCount => Choices.Where(c => c.IsIncluded).Sum(c => c.Completed.Count);
+    public string FilterLabel => $"Дата завершения с {FromDate?.ToString("dd.MM.yyyy") ?? "начала учёта"} " +
+        $"по {ToDate?.ToString("dd.MM.yyyy") ?? "последнюю дату"}" +
+        (string.IsNullOrWhiteSpace(Query) ? "" : $"   •   Поиск «{Query.Trim()}»");
+
+    public OrderReport[] Snapshot() => Choices.Where(c => c.IsIncluded)
+        .Select(c => new OrderReport(c.Order, c.Completed, c.Hours)).ToArray();
+
+    partial void OnFromDateChanged(DateTime? value) => ApplyFilters();
+    partial void OnToDateChanged(DateTime? value) => ApplyFilters();
+    partial void OnQueryChanged(string value) => ApplyFilters();
+
+    [RelayCommand]
+    private void ResetFilters()
+    {
+        Query = "";
+        FromDate = null;
+        ToDate = null;
+    }
+
+    private void ApplyFilters()
+    {
+        var query = Query.Trim();
+        var from = DateOnly.FromDateTime(FromDate ?? DateTime.MinValue);
+        var to = DateOnly.FromDateTime(ToDate ?? DateTime.MaxValue);
+        bool Contains(string text) => text.Contains(query, StringComparison.OrdinalIgnoreCase);
+        bool Matches(ReportRow row) =>
+            (row.Work.Finished is { } date ? date >= from && date <= to : FromDate == null && ToDate == null) &&
+            (query.Length == 0 || Contains(row.Work.Name) || Contains(row.EmployeeName)
+                || Contains(row.DepartmentName) || Contains(row.WorkTypeName));
+
+        foreach (var choice in Choices)
+            choice.Filter(HasFilters ? Matches : null);
+        OnPropertyChanged(nameof(HasFilters));
+        OnPropertyChanged(nameof(InvalidPeriod));
+        RefreshTotals();
+    }
+
     public void Load(IEnumerable<OrderReport> reports)
     {
         var previous = Choices.ToDictionary(c => c.Order.Number, c => c.IsIncluded);
@@ -44,12 +99,12 @@ public partial class ReportSelection : ObservableObject
             choice.PropertyChanged += ChoiceChanged;
 
         OnPropertyChanged(nameof(Choices));
-        RefreshTotals();
+        ApplyFilters();
     }
 
     private void ChoiceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (!selectingAll) RefreshTotals();
+        if (!selectingAll && e.PropertyName == nameof(OrderChoice.IsIncluded)) RefreshTotals();
     }
 
     [RelayCommand]
@@ -58,7 +113,11 @@ public partial class ReportSelection : ObservableObject
     [RelayCommand]
     private void ClearSelection() => SetSelection(false);
 
-    public void SelectOnly(string number) => SetSelection(true, number);
+    public void SelectOnly(string number)
+    {
+        ResetFilters();
+        SetSelection(true, number);
+    }
 
     private void SetSelection(bool value, string? onlyNumber = null)
     {
@@ -74,6 +133,8 @@ public partial class ReportSelection : ObservableObject
 
     private void RefreshTotals()
     {
+        OnPropertyChanged(nameof(CanExport));
+        OnPropertyChanged(nameof(RowCount));
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(TotalHours));
         OnPropertyChanged(nameof(CompletedWorks));
