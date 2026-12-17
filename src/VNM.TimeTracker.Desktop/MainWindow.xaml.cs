@@ -52,17 +52,14 @@ public partial class MainWindow : Window
         };
         model.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName != nameof(model.Message)) return;
+            if (e.PropertyName != nameof(model.Message) && e.PropertyName != nameof(model.Busy)) return;
             noticeVersion++;
             noticeTimer.Stop();
             Notice.BeginAnimation(OpacityProperty, null);
-            if (model.Message.Length == 0) return;
+            if (model.Busy || model.Message.Length == 0) return;
             if (Notice.IsVisible) FadeInNotice();
-            if (model.SuccessNotice || model.Message == MainViewModel.DuplicateNumberMessage)
-            {
-                noticeTimer.Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7);
-                noticeTimer.Start();
-            }
+            noticeTimer.Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7);
+            noticeTimer.Start();
         };
         Closing += (_, args) =>
         {

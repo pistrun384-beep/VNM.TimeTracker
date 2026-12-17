@@ -116,10 +116,17 @@ internal static class Program
         await Task.Delay(500);
         await Layout(window);
         Require(notice.IsVisible && notice.Opacity > .99 && Stable(), "Visible duplicate notice");
-        await Task.Delay(8000);
+        await Task.Delay(2500);
+        vm.Title = "";
+        await vm.CreateCommand.ExecuteAsync(null);
+        await Task.Delay(4800);
+        await Layout(window);
+        Require(notice.IsVisible && vm.Message.Contains("Заполните") && Stable(),
+            "Older timer cannot hide a new warning");
+        await Task.Delay(3400);
         await Layout(window);
         Require(!notice.IsVisible && vm.Message == "" && Stable() && vm.Number == "1",
-            "Auto-dismiss duplicate without layout or form changes");
+            "Auto-dismiss validation without layout or form changes");
         Console.WriteLine("OK: duplicate overlay, stable list and journal, manual and automatic dismissal.");
     }
 
@@ -170,16 +177,20 @@ internal static class Program
         Require(Field("ReportTotal") == "0 ч" && Field("ReportRows") == "0", "Valid empty period");
         summary.Query = "ЧЕРТЕЖЕЙ";
         Require(summary.TotalHours == 2.5m, "Case-insensitive work filter");
+        var journal = (DataGrid)window.FindName("Journal");
+        var top = journal.TranslatePoint(new Point(), window).Y;
         summary.ToDate = day.AddDays(-1);
         Require(summary.InvalidPeriod && !summary.CanExport, "Reversed period");
         await Layout(window);
+        Require(vm.Message.Contains("Дата начала") && journal.TranslatePoint(new Point(), window).Y == top,
+            "Period warning without layout shift");
         Require(Field("ReportTotal") == "—" && Field("ReportRows") == "—", "Invalid period placeholders");
         int updates = 0;
         void CountUpdate() => updates++;
         summary.SelectionChanged += CountUpdate;
         summary.ResetFiltersCommand.Execute(null);
         summary.SelectionChanged -= CountUpdate;
-        Require(updates == 1, "Single reset update");
+        Require(updates == 1 && vm.Message == "", "Single reset clears period warning");
         summary.Query = "   ";
         Require(summary.HasFilters && summary.RowCount == 4, "Whitespace can be cleared");
         summary.ResetFiltersCommand.Execute(null);

@@ -8,7 +8,7 @@ namespace VNM.TimeTracker.Desktop;
 
 public partial class MainViewModel : ObservableObject
 {
-    public const string DuplicateNumberMessage = "Этот номер уже занят.";
+    private const string PeriodWarning = "Дата начала периода не может быть позже даты окончания.";
 
     private readonly IOrderService orders;
     private readonly IWorkService works;
@@ -26,6 +26,19 @@ public partial class MainViewModel : ObservableObject
         this.workTypes = workTypes;
         this.reports = reports;
         Summary.SelectionChanged += UpdateJournal;
+        bool invalidPeriod = false;
+        Summary.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ReportSelection.InvalidPeriod) || invalidPeriod == Summary.InvalidPeriod)
+                return;
+            invalidPeriod = Summary.InvalidPeriod;
+            if (invalidPeriod && Economist)
+            {
+                SuccessNotice = false;
+                Message = PeriodWarning;
+            }
+            else if (Message == PeriodWarning) Message = "";
+        };
     }
 
     private IReadOnlyList<Work> journal = [];
@@ -355,7 +368,7 @@ public partial class MainViewModel : ObservableObject
         if (Items.Any(o => o.Number == order.Number))
         {
             SuccessNotice = false;
-            Message = DuplicateNumberMessage;
+            Message = "Этот номер уже занят.";
             return;
         }
         if (await RunAsync(order.Number, () => orders.CreateAsync(order), "Заказ создан."))

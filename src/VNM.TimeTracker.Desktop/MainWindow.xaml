@@ -205,18 +205,25 @@
                           AutomationProperties.Name="Начало периода отчёта"/>
              </StackPanel>
              <StackPanel Grid.Column="2" Margin="0,0,14,0">
-              <TextBlock Style="{StaticResource Label}" Text="По включительно"/>
+              <TextBlock>
+               <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource Label}">
+                 <Setter Property="Text" Value="По включительно"/>
+                 <Style.Triggers>
+                  <DataTrigger Binding="{Binding InvalidPeriod}" Value="True">
+                   <Setter Property="Text" Value="Проверьте период"/>
+                   <Setter Property="Foreground" Value="{DynamicResource Alert}"/>
+                  </DataTrigger>
+                 </Style.Triggers>
+                </Style>
+               </TextBlock.Style>
+              </TextBlock>
               <DatePicker Height="38" SelectedDate="{Binding ToDate, Mode=TwoWay}"
                           AutomationProperties.Name="Конец периода отчёта"/>
              </StackPanel>
              <Button Grid.Column="3" Content="Сбросить фильтры" Style="{StaticResource Secondary}"
                      VerticalAlignment="Bottom" Command="{Binding ResetFiltersCommand}" IsEnabled="{Binding HasFilters}"/>
             </Grid>
-            <Border CornerRadius="7" Padding="12,9" Margin="0,0,0,12" Background="{DynamicResource AlertFill}"
-                    Visibility="{Binding InvalidPeriod, Converter={StaticResource Visible}}">
-             <TextBlock Text="Начало периода должно быть раньше окончания или совпадать с ним."
-                        Foreground="{DynamicResource Alert}"/>
-            </Border>
             <Border Background="{DynamicResource Line}" Height="1" Margin="0,0,0,12"/>
             <DockPanel Margin="0,0,0,14">
              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -356,8 +363,20 @@
           </Border>
           <Border Style="{StaticResource Card}" Visibility="{Binding Engineer, Converter={StaticResource Visible}}" IsEnabled="{Binding Editable}">
            <StackPanel>
-            <TextBlock Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10"
-                       Text="У каждого заказа свой черновик. Он хранится до закрытия окна."/>
+            <TextBlock FontSize="13" Margin="0,0,0,10">
+             <TextBlock.Style>
+              <Style TargetType="TextBlock">
+               <Setter Property="Text" Value="{Binding DirectoryHint}"/>
+               <Setter Property="Foreground" Value="{DynamicResource Alert}"/>
+               <Style.Triggers>
+                <DataTrigger Binding="{Binding DirectoryHint}" Value="">
+                 <Setter Property="Text" Value="У каждого заказа свой черновик. Он хранится до закрытия окна."/>
+                 <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                </DataTrigger>
+               </Style.Triggers>
+              </Style>
+             </TextBlock.Style>
+            </TextBlock>
             <UniformGrid Rows="1" Margin="0,0,0,10">
              <StackPanel Margin="0,0,10,0">
               <TextBlock Style="{StaticResource Label}" Text="Исполнитель"/>
@@ -370,15 +389,6 @@
                         DisplayMemberPath="Name" AutomationProperties.Name="Тип работы"/>
              </StackPanel>
             </UniformGrid>
-            <TextBlock Foreground="{DynamicResource Alert}" Text="{Binding DirectoryHint}">
-             <TextBlock.Style>
-              <Style TargetType="TextBlock">
-               <Style.Triggers>
-                <DataTrigger Binding="{Binding DirectoryHint}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-               </Style.Triggers>
-              </Style>
-             </TextBlock.Style>
-            </TextBlock>
             <DockPanel Margin="0,0,0,10">
              <StackPanel DockPanel.Dock="Right" Width="150"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Часы"/><TextBox Text="{Binding Hours, UpdateSourceTrigger=PropertyChanged}"/></StackPanel></StackPanel>
              <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
