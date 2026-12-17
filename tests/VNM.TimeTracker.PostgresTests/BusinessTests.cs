@@ -7,7 +7,7 @@ using Xunit;
 
 namespace VNM.TimeTracker.PostgresTests;
 
-public class BusinessTests
+public partial class BusinessTests
 {
     private readonly PostgresServices service = new();
     private readonly string number = Guid.NewGuid().ToString("N");
