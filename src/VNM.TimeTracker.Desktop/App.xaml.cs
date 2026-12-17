@@ -1,10 +1,52 @@
+using System.IO;
 using System.Windows;
+
 namespace VNM.TimeTracker.Desktop;
+
 public partial class App : System.Windows.Application
 {
+    private static readonly string PreferenceFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VNM.TimeTracker", "appearance.txt");
+
+    public bool Dark { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        try
+        {
+            if (File.Exists(PreferenceFile) && File.ReadAllText(PreferenceFile).Trim() == "Dark")
+                ApplyTheme(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The default palette remains usable without local storage.
+        }
         new MainWindow().Show();
+    }
+
+    private void ApplyTheme(bool dark)
+    {
+        var palette = dark ? "Dark" : "Light";
+        Resources.MergedDictionaries[0] = new ResourceDictionary
+        {
+            Source = new Uri($"pack://application:,,,/Themes/{palette}.xaml", UriKind.Absolute)
+        };
+        Dark = dark;
+    }
+
+    public bool ToggleTheme()
+    {
+        ApplyTheme(!Dark);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PreferenceFile)!);
+            File.WriteAllText(PreferenceFile, Dark ? "Dark" : "Light");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }

@@ -55,7 +55,9 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string message = "";
     [ObservableProperty] private bool ready;
     [ObservableProperty] private bool confirming;
-    [ObservableProperty] private bool busy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Available))] private bool busy;
+    public bool Available => !Busy;
+    [ObservableProperty] private string syncLabel = "Загрузка данных…";
 
     [ObservableProperty] private string orderQuery = "";
     [ObservableProperty] private int orderFilter;
@@ -132,14 +134,14 @@ public partial class MainViewModel : ObservableObject
     {
         Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
         EmployeeName = employee, Department = department, WorkTypeName = type,
-        State = States[(int)w.State], Time = Format(w.Hours),
+        StateCode = w.State, State = States[(int)w.State], Time = Format(w.Hours),
         Dates = $"{w.Started:dd.MM.yyyy}  →\n{w.Finished?.ToString("dd.MM.yyyy") ?? "—"}"
     };
 
     private void UpdateScreen()
     {
         Confirming = false;
-        Message = "";
+        if (Ready || Busy) Message = "";
         OnPropertyChanged(nameof(Manager));
         OnPropertyChanged(nameof(Engineer));
         OnPropertyChanged(nameof(Economist));
@@ -163,7 +165,16 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Rows));
     }
 
-    partial void OnRoleIndexChanged(int value) => UpdateScreen();
+    partial void OnRoleIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(WorkspaceLabel));
+        UpdateScreen();
+    }
+
+    partial void OnMessageChanged(string value)
+    {
+        if (value.Length == 0) SuccessNotice = false;
+    }
     partial void OnStateIndexChanged(int value) => OnPropertyChanged(nameof(NeedsEnd));
     partial void OnSelectedChanged(Order? value)
     {
@@ -207,6 +218,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (Busy) return false;
         Busy = true;
+        SuccessNotice = false;
         Message = "Загрузка…";
         bool saved = false;
         try
@@ -244,16 +256,21 @@ public partial class MainViewModel : ObservableObject
             Selected = current;
             if (changedOrder) ResetWork();
             if (saved && HighlightedOrder == null) ClearFilters();
+            Dashboard = new DashboardSnapshot(report);
             Summary.Load(report);
             Ready = true;
             UpdateScreen();
-            Message = list.Length == 0 ? "Руководитель может создать первый заказ." : success;
+            SyncLabel = $"Обновлено в {DateTime.Now:HH:mm:ss}";
+            SuccessNotice = saved;
+            Message = success;
             return true;
         }
         catch (Exception)
         {
+            SyncLabel = "Данные недоступны";
             Ready = false;
             journal = [];
+            Dashboard = new DashboardSnapshot([]);
             Summary.Load([]);
             Items = [];
             Selected = null;
@@ -273,11 +290,13 @@ public partial class MainViewModel : ObservableObject
         var order = new Order(Number.Trim(), Designation.Trim(), Title.Trim(), false);
         if (order.Number == "" || order.Name == "" || order.Designation == "")
         {
+            SuccessNotice = false;
             Message = "Заполните номер, обозначение и название.";
             return;
         }
         if (Items.Any(o => o.Number == order.Number))
         {
+            SuccessNotice = false;
             Message = "Этот номер уже занят.";
             return;
         }
@@ -304,6 +323,7 @@ public partial class MainViewModel : ObservableObject
         if (!Engineer || !Editable || Busy || Selected is not { } order) return;
         if (string.IsNullOrWhiteSpace(TaskName) || StateIndex < 0 || StateIndex >= States.Length)
         {
+            SuccessNotice = false;
             Message = "Укажите название работы и состояние.";
             return;
         }
@@ -313,16 +333,19 @@ public partial class MainViewModel : ObservableObject
             || time > 99999999.99m || (input.Contains('.') && input.Length - input.IndexOf('.') > 3)
             || (state == WorkState.Completed && time == 0))
         {
+            SuccessNotice = false;
             Message = "Укажите часы от 0 до 99 999 999,99 с точностью до сотых. Для завершённой работы нужно больше нуля.";
             return;
         }
         if (Started is not DateTime start || (NeedsEnd && (Finished is null || Finished < start)))
         {
+            SuccessNotice = false;
             Message = "Проверьте даты. Окончание не может быть раньше начала.";
             return;
         }
         if (Executor is not { } employee || SelectedType is not { } type)
         {
+            SuccessNotice = false;
             Message = "Выберите исполнителя и тип работы.";
             return;
         }

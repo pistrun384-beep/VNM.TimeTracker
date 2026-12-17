@@ -1,0 +1,23 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Page" Color="#F2F5FA"/>
+    <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Ink" Color="#142B49"/>
+    <SolidColorBrush x:Key="Muted" Color="#50647F"/>
+    <SolidColorBrush x:Key="Line" Color="#DEE6F0"/>
+    <SolidColorBrush x:Key="Soft" Color="#F1F5FB"/>
+    <SolidColorBrush x:Key="Hover" Color="#E7EFFC"/>
+    <SolidColorBrush x:Key="FocusFill" Color="#E4EFFF"/>
+    <SolidColorBrush x:Key="Accent" Color="#145CB8"/>
+    <SolidColorBrush x:Key="Primary" Color="#125CBF"/>
+    <SolidColorBrush x:Key="Good" Color="#087452"/>
+    <SolidColorBrush x:Key="GoodFill" Color="#DBF5EE"/>
+    <SolidColorBrush x:Key="Alert" Color="#92410A"/>
+    <SolidColorBrush x:Key="AlertFill" Color="#FFF0D7"/>
+    <SolidColorBrush x:Key="Input" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Edge" Color="#B9C9DF"/>
+    <SolidColorBrush x:Key="Bar" Color="#1768D4"/>
+    <SolidColorBrush x:Key="Pale" Color="#E2E9F4"/>
+    <SolidColorBrush x:Key="ErrorInk" Color="#AF3139"/>
+    <SolidColorBrush x:Key="ErrorFill" Color="#FDE7E7"/>
+</ResourceDictionary>

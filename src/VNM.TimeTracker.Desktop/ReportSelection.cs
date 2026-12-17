@@ -58,13 +58,15 @@ public partial class ReportSelection : ObservableObject
     [RelayCommand]
     private void ClearSelection() => SetSelection(false);
 
-    private void SetSelection(bool value)
+    public void SelectOnly(string number) => SetSelection(true, number);
+
+    private void SetSelection(bool value, string? onlyNumber = null)
     {
         selectingAll = true;
         try
         {
             foreach (var choice in Choices)
-                choice.IsIncluded = value;
+                choice.IsIncluded = value && (onlyNumber == null || choice.Order.Number == onlyNumber);
         }
         finally { selectingAll = false; }
         RefreshTotals();
