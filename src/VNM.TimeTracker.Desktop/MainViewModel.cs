@@ -11,14 +11,33 @@ public partial class MainViewModel : ObservableObject
     private readonly IOrderService orders;
     private readonly IWorkService works;
 
-    public MainViewModel(IOrderService orders, IWorkService works)
+    private readonly IEmployeeService employees;
+    private readonly IWorkTypeService workTypes;
+    private readonly IReportService reports;
+
+    public MainViewModel(IOrderService orders, IWorkService works, IEmployeeService employees,
+        IWorkTypeService workTypes, IReportService reports)
     {
         this.orders = orders;
         this.works = works;
+        this.employees = employees;
+        this.workTypes = workTypes;
+        this.reports = reports;
         Summary.SelectionChanged += UpdateJournal;
     }
 
-    private Work[] all = [];
+    private IReadOnlyList<Work> journal = [];
+    [ObservableProperty] private Employee[] engineers = [];
+    [ObservableProperty] private WorkType[] types = [];
+    [ObservableProperty] private Employee? executor;
+    [ObservableProperty] private WorkType? selectedType;
+
+    public string DirectoryHint => Engineers.Length == 0 ? "Нет активных инженеров. Обновите справочник."
+        : Types.Length == 0 ? "Нет типов работ. Обновите справочник." : "";
+    public bool CanAdd => Editable && Executor != null && SelectedType != null;
+    partial void OnExecutorChanged(Employee? value) => OnPropertyChanged(nameof(CanAdd));
+    partial void OnSelectedTypeChanged(WorkType? value) => OnPropertyChanged(nameof(CanAdd));
+
     public string[] Roles { get; } = ["Руководитель", "Инженер", "Экономист"];
     public string[] States { get; } = ["В работе", "Приостановлена", "Завершена", "Отменена"];
 
@@ -56,19 +75,27 @@ public partial class MainViewModel : ObservableObject
     {
         null => "Нет заказа", { IsCompleted: true } => "Закрыт", _ => "Открыт"
     };
-    public string Total => Selected is null ? "—" : Format(Report.Total(all, Selected.Number));
-    public string Overall => Format(Items.Sum(o => Report.Total(all, o.Number)));
+    public string Total => Selected is null ? "—" : Format(Summary.Choices.FirstOrDefault(c => c.Order.Number == Selected.Number)?.Hours ?? 0m);
+    public string Overall => Format(Summary.Choices.Sum(c => c.Hours));
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
-    public IEnumerable<object> Rows => (Economist
-        ? Summary.CompletedWorks
-        : all.Where(w => w.OrderNumber == Selected?.Number))
-        .Select(w => new
+    public IEnumerable<object> Rows => Economist
+        ? Summary.CompletedWorks.Select(r => DisplayRow(r.Work, r.EmployeeName, r.DepartmentName, r.WorkTypeName))
+        : journal.Select(w =>
         {
-            Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
-            State = States[(int)w.State], Time = Format(w.Hours),
-            Start = w.Started.ToString("dd.MM.yyyy"), End = w.Finished?.ToString("dd.MM.yyyy") ?? "—"
+            var employee = Engineers.FirstOrDefault(e => e.Id == w.EmployeeId);
+            var type = Types.FirstOrDefault(t => t.Id == w.WorkTypeId);
+            return DisplayRow(w, employee?.FullName ?? $"Сотрудник № {w.EmployeeId}",
+                employee?.DepartmentName ?? "—", type?.Name ?? $"Тип № {w.WorkTypeId}");
         });
+
+    private object DisplayRow(Work w, string employee, string department, string type) => new
+    {
+        Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
+        EmployeeName = employee, Department = department, WorkTypeName = type,
+        State = States[(int)w.State], Time = Format(w.Hours),
+        Start = w.Started.ToString("dd.MM.yyyy"), End = w.Finished?.ToString("dd.MM.yyyy") ?? "—"
+    };
 
     private void UpdateScreen()
     {
@@ -81,6 +108,8 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(JournalTitle));
         OnPropertyChanged(nameof(Heading));
         OnPropertyChanged(nameof(Editable));
+        OnPropertyChanged(nameof(CanAdd));
+        OnPropertyChanged(nameof(DirectoryHint));
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(Total));
         OnPropertyChanged(nameof(Overall));
@@ -97,8 +126,30 @@ public partial class MainViewModel : ObservableObject
     partial void OnStateIndexChanged(int value) => OnPropertyChanged(nameof(NeedsEnd));
     partial void OnSelectedChanged(Order? value)
     {
+        if (Busy) return;
         ResetWork();
+        journal = [];
         UpdateScreen();
+        if (value != null && Ready) _ = LoadJournalAsync(value);
+    }
+
+    private async Task LoadJournalAsync(Order order)
+    {
+        Busy = true;
+        try
+        {
+            var rows = await works.ListAsync(order.Number);
+            if (Selected == order) journal = rows;
+        }
+        catch (Exception)
+        {
+            Message = "Не удалось загрузить журнал. Нажмите «Обновить».";
+        }
+        finally
+        {
+            Busy = false;
+            UpdateJournal();
+        }
     }
 
     private void ResetWork()
@@ -111,35 +162,64 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task RefreshAsync() => RunAsync(Selected?.Number);
 
-    private async Task RunAsync(string? number, Func<Task>? save = null, string success = "")
+    private async Task<bool> RunAsync(string? number, Func<Task>? save = null, string success = "")
     {
-        if (Busy) return;
+        if (Busy) return false;
         Busy = true;
         Message = "Загрузка…";
+        bool saved = false;
         try
         {
-            if (save != null) await save();
+            if (save != null)
+            {
+                try { await save(); }
+                catch (ArgumentException)
+                {
+                    Message = "Проверьте поля формы, исполнителя и тип работы.";
+                    return false;
+                }
+                catch (InvalidOperationException)
+                {
+                    Message = "Операция недоступна. Проверьте номер и статус заказа, обновите список.";
+                    return false;
+                }
+                saved = true;
+            }
+
             var list = (await orders.ListAsync()).ToArray();
-            var rows = new List<Work>();
-            foreach (var order in list)
-                rows.AddRange(await works.ListAsync(order.Number));
-            all = rows.ToArray();
-            Summary.Load(list, all);
+            var staff = (await employees.ListAsync()).Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
+            var types = (await workTypes.ListAsync()).ToArray();
+            var report = await reports.BuildAsync(list.Select(o => o.Number).ToArray());
+            var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
+            var employeeId = Executor?.Id;
+            var typeId = SelectedType?.Id;
+            bool changedOrder = current?.Number != Selected?.Number;
+            journal = current == null ? [] : await works.ListAsync(current.Number);
+            Engineers = staff;
+            Types = types;
+            Executor = staff.FirstOrDefault(e => e.Id == employeeId) ?? (staff.Length == 1 ? staff[0] : null);
+            SelectedType = types.FirstOrDefault(t => t.Id == typeId) ?? (types.Length == 1 ? types[0] : null);
             Items = list;
-            Selected = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
+            Selected = current;
+            if (changedOrder) ResetWork();
+            Summary.Load(report);
             Ready = true;
             UpdateScreen();
             Message = list.Length == 0 ? "Руководитель может создать первый заказ." : success;
+            return true;
         }
         catch (Exception)
         {
             Ready = false;
-            all = [];
-            Summary.Load([], []);
+            journal = [];
+            Summary.Load([]);
             Items = [];
             Selected = null;
             UpdateScreen();
-            Message = "Не удалось получить актуальные данные. Обновите список перед повтором.";
+            Message = saved
+                ? "Изменения сохранены. Не удалось обновить список. Нажмите «Обновить»."
+                : "Проверьте подключение и обновите список перед повтором.";
+            return saved;
         }
         finally { Busy = false; }
     }
@@ -159,8 +239,8 @@ public partial class MainViewModel : ObservableObject
             Message = "Этот номер уже занят.";
             return;
         }
-        await RunAsync(order.Number, () => orders.CreateAsync(order), "Заказ создан.");
-        if (Ready) Number = Designation = Title = "";
+        if (await RunAsync(order.Number, () => orders.CreateAsync(order), "Заказ создан."))
+            Number = Designation = Title = "";
     }
 
     [RelayCommand]
@@ -199,10 +279,14 @@ public partial class MainViewModel : ObservableObject
             Message = "Проверьте даты. Окончание не может быть раньше начала.";
             return;
         }
-        // Demo fixture uses work type 1 and employee 1 until directories are available.
-        var work = new Work(0, TaskName.Trim(), 1, time, order.Number, 1, state,
+        if (Executor is not { } employee || SelectedType is not { } type)
+        {
+            Message = "Выберите исполнителя и тип работы.";
+            return;
+        }
+        var work = new Work(0, TaskName.Trim(), type.Id, time, order.Number, employee.Id, state,
             DateOnly.FromDateTime(start), NeedsEnd ? DateOnly.FromDateTime(Finished!.Value) : null);
-        await RunAsync(order.Number, () => works.AddAsync(work), "Работа добавлена.");
-        if (Ready) ResetWork();
+        if (await RunAsync(order.Number, () => works.AddAsync(work), "Работа добавлена."))
+            ResetWork();
     }
 }

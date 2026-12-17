@@ -3,10 +3,40 @@ using VNM.TimeTracker.Domain;
 
 namespace VNM.TimeTracker.Desktop;
 
-internal sealed class DemoServices : IOrderService, IWorkService
+internal sealed class DemoServices : IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService
 {
+    private readonly Employee[] employees =
+    [
+        new(1, "Орлов Иван Петрович", "Конструктор", "КБ Реакторов", UserRole.Engineer, true),
+        new(4, "Миронова Анна Олеговна", "Инженер", "КБ Реакторов", UserRole.Engineer, true)
+    ];
+    private readonly WorkType[] types = [new(1, "Разработка КД"), new(2, "Передача в архив")];
+
+    Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() =>
+        Task.FromResult<IReadOnlyList<Employee>>(employees);
+
+    Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
+        Task.FromResult<IReadOnlyList<WorkType>>(types);
+
+    public Task<IReadOnlyList<OrderReport>> BuildAsync(IReadOnlyCollection<string> orderNumbers)
+    {
+        var numbers = orderNumbers.ToHashSet();
+        var completed = works.Where(w => w.State == WorkState.Completed).ToLookup(w => w.OrderNumber);
+        var result = orders.Where(o => numbers.Contains(o.Number)).Select(order =>
+        {
+            var rows = completed[order.Number].Select(work =>
+            {
+                var employee = employees.Single(e => e.Id == work.EmployeeId);
+                var type = types.Single(t => t.Id == work.WorkTypeId);
+                return new ReportRow(work, employee.FullName, employee.DepartmentName, type.Name);
+            }).ToArray();
+            return new OrderReport(order, rows, rows.Sum(r => r.Work.Hours));
+        }).ToArray();
+        return Task.FromResult<IReadOnlyList<OrderReport>>(result);
+    }
+
     private readonly List<Order> orders = [new("1", "КД", "Реактор", false)];
-    private readonly List<Work> works = [.. Report.Example()];
+    private readonly List<Work> works = [.. Report.Example().Select(w => w.Id == 3 ? w with { WorkTypeId = 2 } : w)];
 
     public Task<IReadOnlyList<Order>> ListAsync() =>
         Task.FromResult<IReadOnlyList<Order>>(orders.ToArray());
