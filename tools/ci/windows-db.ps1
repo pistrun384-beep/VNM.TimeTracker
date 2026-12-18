@@ -44,12 +44,35 @@ try {
         ./database.ps1 -Status -Port 55432 -Bin $bin
         ./database.ps1 -Backup -Port 55432 -Bin $bin
         Invoke-Checked psql ($db + 'INSERT INTO "Order" ("Number","Designation","Name","IsCompleted") VALUES (''TEST-ci'',''CI'',''Sample'',false)')
+        Invoke-Checked psql ($db + 'INSERT INTO "Work" ("Name","WorkTypeId","Hours","OrderNumber","EmployeeId","State","Started","Finished") VALUES (''Sample'',1,2,''TEST-ci'',1,2,current_date,current_date)')
+        # Change only a text field between preview and confirmation.
+        & {
+            function Read-Host {
+                Invoke-Checked psql ($db + 'UPDATE "Work" SET "Name"=''Revised'' WHERE "OrderNumber"=''TEST-ci''') | Out-Null
+                return 'DELETE TEST-ci'
+            }
+            $failed=$false
+            try { ./database.ps1 -ClearTestData -Number TEST-ci -Port 55432 -Bin $bin }
+            catch { $failed=$true }
+            if (!$failed) { throw 'Stale preview accepted' }
+        }
+        if ((Invoke-Checked psql ($db + 'SELECT "Name" FROM "Work" WHERE "OrderNumber"=''TEST-ci''')) -ne 'Revised') {
+            throw 'Concurrent change lost'
+        }
+        $prior=@(Get-ChildItem "$env:LOCALAPPDATA/VNM.Backups/*.dump")
         foreach ($answer in 'cancel','DELETE TEST-ci') {
             $answer | pwsh -NoProfile -File ./database.ps1 -ClearTestData -Number TEST-ci -Port 55432 -Bin $bin
             if ($LASTEXITCODE) { throw 'Cleanup failed' }
             $left = Invoke-Checked psql ($db + 'SELECT count(*) FROM "Order"')
             if ([int]$left -ne [int]($answer -eq 'cancel')) { throw 'Unexpected cleanup result' }
         }
+        $archive=@(Get-ChildItem "$env:LOCALAPPDATA/VNM.Backups/*.dump" | Where-Object FullName -NotIn $prior.FullName)
+        if ($archive.Count -ne 1) { throw 'Expected one cleanup archive' }
+        $connection=@('-h','127.0.0.1','-p','55432','-U','postgres')
+        Invoke-Checked createdb ($connection + 'cleanup_restore')
+        Invoke-Checked pg_restore ($connection + @('-e','-d','cleanup_restore',$archive[0].FullName))
+        $restored=Invoke-Checked psql ($connection + @('-d','cleanup_restore','-Atc','SELECT w."Name" FROM "Work" w JOIN "Order" o ON o."Number"=w."OrderNumber" WHERE o."Number"=''TEST-ci'''))
+        if ($restored -ne 'Revised') { throw 'Incomplete cleanup backup' }
         Write-Host 'OK: setup.ps1 first install and repeat with persisted key and data'
     } finally { $env:LOCALAPPDATA = $originalProfile }
     $project = 'tests/VNM.TimeTracker.DatabaseSmoke'

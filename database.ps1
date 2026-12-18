@@ -3,7 +3,7 @@ param(
     [Parameter(ParameterSetName='Status')][switch]$Status,
     [Parameter(ParameterSetName='Backup',Mandatory)][switch]$Backup,
     [Parameter(ParameterSetName='Clear',Mandatory)][switch]$ClearTestData,
-    [Parameter(ParameterSetName='Clear',Mandatory)][ValidatePattern('(?-i)^TEST-[A-Za-z0-9_-]+$')][string]$Number,
+    [Parameter(ParameterSetName='Clear',Mandatory)][ValidatePattern('(?-i)^TEST-[A-Za-z0-9_-]+\z')][string]$Number,
     [ValidateRange(1,65535)][int]$Port=5432,
     [string]$Bin="$env:ProgramFiles\PostgreSQL\19\bin"
 )
@@ -30,24 +30,66 @@ if (!$ClearTestData) {
     SELECT ''Works'', count(*) FROM public."Work";'
     return
 }
-# Strict ASCII allowlist above. Never accept patterns or arbitrary SQL.
-$preview=@'
-SELECT o."Number", o."Name", count(w."Id"), coalesce(sum(w."Hours"),0)
-FROM public."Order" o LEFT JOIN public."Work" w ON w."OrderNumber"=o."Number"
-WHERE o."Number"='{0}' GROUP BY o."Number", o."Name";
+# Reuse one snapshot expression for preview and the locked recheck.
+$snapshot=@'
+SELECT encode(sha256(convert_to(jsonb_build_array(to_jsonb(o),
+    (SELECT jsonb_agg(to_jsonb(w) ORDER BY w."Id")
+     FROM public."Work" w WHERE w."OrderNumber"=o."Number"))::text,'UTF8')),'hex') AS fingerprint,
+    o."Number", o."Name",
+    (SELECT count(*) FROM public."Work" WHERE "OrderNumber"=o."Number") AS works,
+    (SELECT coalesce(sum("Hours"),0) FROM public."Work" WHERE "OrderNumber"=o."Number") AS hours
+FROM public."Order" o WHERE o."Number"='{0}'
 '@
-$row=Invoke-VnmSql ($preview -f $Number)
-if (!$row) { throw 'No matching test order' }
-Write-Host "Order | Name | Works | Hours (all states): $row"
+$query=$snapshot -f $Number
+$row=Invoke-VnmSql "$query;"
+if (!$row -or $row -is [array] -or $row -cnotmatch '^([a-f0-9]{64})\|(.+)$') {
+    throw 'Missing or invalid test order preview'
+}
+$expected=$Matches[1]
+Write-Host "Order | Name | Works | Hours (all states): $($Matches[2])"
 if ((Read-Host "Delete order AND all its works? Type DELETE $Number") -cne "DELETE $Number") {
     Write-Host 'Cancelled'
     return
 }
-Save-VnmBackup
+
+# psql waits for each child while keeping its transaction and row locks.
+# Require a successful shell status explicitly, including on older psql clients.
+$folder=Join-Path $env:LOCALAPPDATA 'VNM.Backups'
+New-Item -ItemType Directory -Force -Path $folder | Out-Null
+$file=Join-Path $folder ("vnm-"+[guid]::NewGuid().ToString('N')+".dump")
 $delete=@'
-BEGIN;
-DELETE FROM public."Work" WHERE "OrderNumber"='{0}';
-DELETE FROM public."Order" WHERE "Number"='{0}' RETURNING "Number";
+BEGIN ISOLATION LEVEL READ COMMITTED;
+SET LOCAL lock_timeout='10s';
+SELECT 1 FROM public."Order" WHERE "Number"='{0}' FOR UPDATE;
+SELECT 1 FROM public."Work" WHERE "OrderNumber"='{0}' ORDER BY "Id" FOR UPDATE;
+DO $guard$
+BEGIN
+    IF (SELECT fingerprint FROM ({1}) snapshot) IS DISTINCT FROM '{2}' THEN
+        RAISE EXCEPTION 'Data changed. Preview the order again.';
+    END IF;
+END $guard$;
+\! @"%VNM_CLEAN_BIN%\pg_dump.exe" -h 127.0.0.1 -p {3} -U postgres -Fc -f "%VNM_CLEAN_FILE%" vnm_timetracker
+SELECT 1 / (:'SHELL_EXIT_CODE'::integer = 0)::integer;
+\! @"%VNM_CLEAN_BIN%\pg_restore.exe" -f NUL "%VNM_CLEAN_FILE%"
+SELECT 1 / (:'SHELL_EXIT_CODE'::integer = 0)::integer;
+DO $remove$
+BEGIN
+    DELETE FROM public."Work" WHERE "OrderNumber"='{0}';
+    DELETE FROM public."Order" WHERE "Number"='{0}';
+    IF NOT FOUND THEN RAISE EXCEPTION 'Order not deleted'; END IF;
+END $remove$;
 COMMIT;
+SELECT 'cleanup-committed';
 '@
-Invoke-VnmSql ($delete -f $Number)
+$oldBin=$env:VNM_CLEAN_BIN
+$oldFile=$env:VNM_CLEAN_FILE
+try {
+    $env:VNM_CLEAN_BIN=(Resolve-Path -LiteralPath $Bin).Path
+    $env:VNM_CLEAN_FILE=$file
+    $result=Invoke-VnmSql ($delete -f $Number,$query,$expected,$Port)
+    if (@($result)[-1] -ne 'cleanup-committed') { throw 'Cleanup not confirmed' }
+    Write-Host "Deleted $Number. Backup: $file"
+} finally {
+    $env:VNM_CLEAN_BIN=$oldBin
+    $env:VNM_CLEAN_FILE=$oldFile
+}
