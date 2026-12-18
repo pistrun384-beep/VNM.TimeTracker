@@ -531,6 +531,7 @@ internal static class Program
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
             await CheckSearch(window, summary.Snapshot()[0]);
+            CheckReportEdges(summary.Snapshot()[0]);
             await CheckConcurrentOverview(summary.Snapshot());
             await CheckNavigation(window, summary.Snapshot());
 
@@ -877,6 +878,61 @@ internal static class Program
             catch (InvalidDataException ex) when (ext == ".xlsx" && ex.Message.Contains("Excel")) { }
             catch (DirectoryNotFoundException) when (ext != ".xlsx") { }
         }
+    }
+
+    private static void CheckReportEdges(OrderReport report)
+    {
+        var selection = new ReportSelection();
+        var sample = report.Rows.First();
+        var day = new DateOnly(2026, 12, 10);
+        var rows = Enumerable.Range(1, 8).Select(id => sample with
+        {
+            Work = sample.Work with { Id = id, Name = $"Этап {id}", Started = day,
+                Finished = id == 1 ? day.AddDays(1) : day, Hours = id },
+            WorkTypeName = $"Вид {id}"
+        }).ToArray();
+        var data = report with { Rows = rows, TotalHours = 36m };
+        selection.Load([data]);
+        selection.Query = "этап";
+        selection.Query = " ЭТАП 2 ";
+        Require(selection.RowCount == 1 && selection.TotalHours == 2m, "Narrowed query");
+        var snapshot = selection.Snapshot();
+        selection.Query = "этап";
+        Require(selection.RowCount == 8 && selection.TotalHours == 36m, "Backspace widens search");
+        selection.ToDate = day.ToDateTime(TimeOnly.MinValue);
+        selection.Query = "этап 1";
+        Require(selection.RowCount == 0, "Date excludes matching text");
+        selection.ToDate = null;
+        Require(selection.TotalHours == 1 && snapshot.Single().TotalHours == 2m &&
+            snapshot.Single().Rows.Single().Work.Id == 2, "Widening dates keeps export immutable");
+        selection.Choices.Single().IsIncluded = false;
+        Require(selection.RowCount == 0 && !selection.CanExport && selection.TotalHours == 0, "Deselect recalculates");
+        var overview = new MainViewModel.DashboardSnapshot([data.Order], rows.Select(r =>
+            new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name, r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray());
+        Require(overview.Latest.Select(w => w.Id).SequenceEqual(new[] { 1, 8, 7, 6, 5 }) &&
+            overview.ByType.Count == 6 && overview.ByType.Last().Time == "6 ч" &&
+            Math.Abs(overview.ByType.Sum(t => t.Percent) - 100) < .001, "Latest rows and remaining types");
+
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".xlsx");
+        try
+        {
+            const string text = " =1+1 <КД> & проверка ";
+            ReportWorkbook.Save(UserRole.Economist, path, [data], text, false);
+            CheckWorkbook(path, 1, 8, 36m, false, text);
+            var original = File.ReadAllBytes(path);
+            foreach (string invalid in new[] { "тест\u0001", new string('я', 32768) })
+            {
+                try
+                {
+                    ReportWorkbook.Save(UserRole.Economist, path, [data], invalid, false);
+                    throw new Exception("Invalid XLSX cell accepted");
+                }
+                catch (InvalidDataException) { }
+                Require(File.ReadAllBytes(path).SequenceEqual(original), "Rejected XLSX preserves previous file");
+            }
+        }
+        finally { File.Delete(path); }
+        Console.WriteLine("OK: filter widening, stable snapshot, overview ranking, XLSX escaping and failed replacement.");
     }
 
     private static async Task CheckConcurrentOverview(OrderReport[] data)

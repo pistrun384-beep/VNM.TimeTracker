@@ -26,7 +26,8 @@ public partial class MainViewModel : ObservableObject
         this.workTypes = workTypes;
         this.reports = reports;
         this.queries = queries;
-        Summary.SelectionChanged += UpdateJournal;
+        // A full reload publishes the journal once, together with the other screen properties.
+        Summary.SelectionChanged += () => { if (!loadingReport) UpdateJournal(); };
         bool invalidPeriod = false;
         Summary.PropertyChanged += (_, e) =>
         {
@@ -44,11 +45,12 @@ public partial class MainViewModel : ObservableObject
 
     private IReadOnlyList<ReportRow> journal = [];
     private bool journalReady;
+    private bool loadingReport;
     private bool journalLoading;
     private long journalVersion;
     private long viewVersion;
     private readonly IRoleQueries queries;
-    private IReadOnlyList<OverviewWork> overviewRows = [];
+    private ILookup<string, OverviewWork>? overviewByOrder;
     private long roleVersion;
     public long RoleVersion => roleVersion;
     public Task RoleChange { get; private set; } = Task.CompletedTask;
@@ -178,18 +180,32 @@ public partial class MainViewModel : ObservableObject
     public string Overall => Dashboard.Hours;
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
-    public IEnumerable<object> Rows => (Economist ? Summary.CompletedWorks : journal)
-        .Select(r => DisplayRow(r.Work, r.EmployeeName, r.DepartmentName, r.WorkTypeName));
-
-    private object DisplayRow(Work w, string employee, string department, string type) => new
+    public IEnumerable<object> Rows
     {
-        WorkId = w.Id,
-        CanEdit = Engineer && Editable && !Editing && w.State is WorkState.InProgress or WorkState.Paused,
-        Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
-        EmployeeName = employee, Department = department, WorkTypeName = type,
-        StateCode = w.State, State = States[(int)w.State], Time = Format(w.Hours),
-        Dates = $"{w.Started:dd.MM.yyyy} → {w.Finished?.ToString("dd.MM.yyyy") ?? "—"}"
-    };
+        get
+        {
+            bool report = Economist;
+            bool canEdit = Engineer && Editable && !Editing;
+            return (report ? Summary.CompletedWorks : journal)
+                .Select(row => new JournalRow(row, report, canEdit, States));
+        }
+    }
+
+    // WPF enumerates the source, but only visible cells need formatted dates and hours.
+    private sealed class JournalRow(ReportRow row, bool report, bool canEdit, string[] states)
+    {
+        private Work Work => row.Work;
+        public int WorkId => Work.Id;
+        public bool CanEdit => canEdit && Work.State is WorkState.InProgress or WorkState.Paused;
+        public string Name => report ? $"№ {Work.OrderNumber}  ·  {Work.Name}" : Work.Name;
+        public string EmployeeName => row.EmployeeName;
+        public string Department => row.DepartmentName;
+        public string WorkTypeName => row.WorkTypeName;
+        public WorkState StateCode => Work.State;
+        public string State => states[(int)Work.State];
+        public string Time => Format(Work.Hours);
+        public string Dates => $"{Work.Started:dd.MM.yyyy} → {Work.Finished?.ToString("dd.MM.yyyy") ?? "—"}";
+    }
 
     private void UpdateScreen()
     {
@@ -237,6 +253,7 @@ public partial class MainViewModel : ObservableObject
         Departments = [];
         Engineers = [];
         Types = [];
+        overviewByOrder = null;
         Summary.Invalidate();
         Summary.ResetFiltersCommand.Execute(null);
         Summary.Load([]);
@@ -286,7 +303,8 @@ public partial class MainViewModel : ObservableObject
 
     private void ApplyOverview(IReadOnlyList<OverviewWork> rows)
     {
-        overviewRows = rows;
+        // Economists never open the journal. Keep the per-order index only for journal users.
+        overviewByOrder = ShowSingleOrder ? rows.ToLookup(row => row.OrderNumber) : null;
         Dashboard = new DashboardSnapshot(Items, rows);
         OnPropertyChanged(nameof(Overall));
     }
@@ -332,7 +350,8 @@ public partial class MainViewModel : ObservableObject
             if (version != journalVersion) return;
             IReadOnlyList<OverviewWork>? refreshed = null;
             // Publish the new overview only after checking the order list.
-            if (!MatchesJournal(overviewRows, order.Number, rows))
+            if (overviewByOrder == null || !overviewByOrder[order.Number].SequenceEqual(
+                rows.Where(r => r.Work.State == WorkState.Completed).Select(ToOverview)))
             {
                 var overview = await queries.OverviewAsync(Role);
                 if (version != journalVersion) return;
@@ -495,7 +514,9 @@ public partial class MainViewModel : ObservableObject
                 list = snapshot.Select(r => r.Order).ToArray();
                 current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
                 overview = snapshot.SelectMany(r => r.Rows).Select(ToOverview).ToArray();
-                Summary.Load(snapshot);
+                loadingReport = true;
+                try { Summary.Load(snapshot); }
+                finally { loadingReport = false; }
             }
             else if (current != null)
             {

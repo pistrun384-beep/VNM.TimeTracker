@@ -61,16 +61,26 @@ public partial class MainViewModel
             Closed = orders.Count(o => o.IsCompleted);
             Open = orders.Length - Closed;
             CompletedCount = rows.Count;
-            var grouped = rows.ToLookup(w => w.OrderNumber);
-            var reports = orders.Select(o => new OrderHours(o, grouped[o.Number].Sum(w => w.Hours)));
-            var total = rows.Sum(w => w.Hours);
+            var byOrder = new Dictionary<string, decimal>();
+            var byType = new Dictionary<string, decimal>();
+            var latest = new PriorityQueue<OverviewWork, (DateOnly? Finished, int Id)>(5);
+            decimal total = 0;
+            foreach (var row in rows)
+            {
+                total += row.Hours;
+                byOrder[row.OrderNumber] = byOrder.GetValueOrDefault(row.OrderNumber) + row.Hours;
+                byType[row.WorkTypeName] = byType.GetValueOrDefault(row.WorkTypeName) + row.Hours;
+                var priority = (row.Finished, row.Id);
+                if (latest.Count < 5) latest.Enqueue(row, priority);
+                else latest.EnqueueDequeue(row, priority);
+            }
             Hours = Format(total);
-            TopOrders = reports.OrderByDescending(r => r.TotalHours).ThenBy(r => r.Order.Number)
+            TopOrders = orders.Select(o => new OrderHours(o, byOrder.GetValueOrDefault(o.Number)))
+                .OrderByDescending(r => r.TotalHours).ThenBy(r => r.Order.Number)
                 .Take(5).ToArray();
-            Latest = rows.OrderByDescending(r => r.Finished).ThenByDescending(r => r.Id)
-                .Take(5).ToArray();
-            var groups = rows.GroupBy(r => r.WorkTypeName)
-                .Select(g => (Name: g.Key, Hours: g.Sum(r => r.Hours)))
+            Latest = latest.UnorderedItems.OrderByDescending(item => item.Priority)
+                .Select(item => item.Element).ToArray();
+            var groups = byType.Select(pair => (Name: pair.Key, Hours: pair.Value))
                 .OrderByDescending(g => g.Hours).ThenBy(g => g.Name).ToArray();
             var bars = groups.Take(5).Select(g => Share(g.Name, g.Hours)).ToList();
             if (groups.Length > 5)

@@ -26,8 +26,8 @@ public static class ReportWorkbook
         var format = Path.GetExtension(path).ToLowerInvariant();
         if (format is not (".xlsx" or ".json" or ".xml")) throw new InvalidDataException("Неизвестный формат.");
         string prefix = isDemo ? "ДЕМО · учебные данные   /   " : "";
-        if (format == ".xlsx" &&
-            (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows))
+        long rowCount = format == ".xlsx" ? orders.Sum(o => (long)o.Rows.Count) : 0;
+        if (format == ".xlsx" && (orders.Count > MaxBodyRows || rowCount > MaxBodyRows))
             throw new InvalidDataException("Слишком много строк для Excel. Сократите период или число заказов.");
 
         // Finish the archive before replacing any existing report.
@@ -44,13 +44,14 @@ public static class ReportWorkbook
                 WriteXml(file, orders, caption, isDemo);
             else using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
             {
+                decimal totalHours = orders.Sum(o => o.TotalHours);
                 WritePackage(zip);
                 WriteSheet(zip, 1, prefix + "ВНМ   /   Трудозатраты по заказам", caption,
                     [26, 22, 42, 18, 16, 18],
                     ["№ заказа", "Обозначение", "Название", "Статус", "Работ", "Часы"],
                     orders.Select(o => new object?[] { o.Order.Number, o.Order.Designation, o.Order.Name,
                         o.Order.IsCompleted ? "Закрыт" : "Открыт", o.Rows.Count, o.TotalHours }),
-                    ["Итого по выгрузке", null, null, null, orders.Sum(o => o.Rows.Count), orders.Sum(o => o.TotalHours)]);
+                    ["Итого по выгрузке", null, null, null, rowCount, totalHours]);
 
                 WriteSheet(zip, 2, prefix + "ВНМ   /   Завершённые работы", caption,
                     [26, 32, 46, 34, 27, 26, 17, 17, 16],
@@ -59,7 +60,7 @@ public static class ReportWorkbook
                     orders.SelectMany(o => o.Rows.Select(r => new object?[] { o.Order.Number, o.Order.Name,
                         r.Work.Name, r.EmployeeName, r.DepartmentName, r.WorkTypeName, r.Work.Started,
                         r.Work.Finished, r.Work.Hours })),
-                    ["Итого по выгрузке", null, null, null, null, null, null, null, orders.Sum(o => o.TotalHours)]);
+                    ["Итого по выгрузке", null, null, null, null, null, null, null, totalHours]);
             }
             void Commit() => File.Move(temp, path, overwrite: true);
             if (authorizeCommit == null) Commit();
@@ -104,11 +105,18 @@ public static class ReportWorkbook
 
         void Row(object?[] values, int style, int height = 0)
         {
-            var row = new XElement(Sheet + "row", new XAttribute("r", ++line));
-            if (height > 0) row.Add(new XAttribute("ht", height), new XAttribute("customHeight", 1));
+            xml.WriteStartElement("row", Sheet.NamespaceName);
+            string rowNumber = XmlConvert.ToString(++line);
+            xml.WriteAttributeString("r", rowNumber);
+            if (height > 0)
+            {
+                xml.WriteAttributeString("ht", XmlConvert.ToString(height));
+                xml.WriteAttributeString("customHeight", "1");
+            }
             for (int i = 0; i < values.Length; i++)
             {
-                var cell = new XElement(Sheet + "c", new XAttribute("r", $"{(char)('A' + i)}{line}"));
+                xml.WriteStartElement("c", Sheet.NamespaceName);
+                xml.WriteAttributeString("r", $"{(char)('A' + i)}{rowNumber}");
                 object? value = values[i];
                 int format = style;
                 if (value is DateOnly date)
@@ -122,7 +130,7 @@ public static class ReportWorkbook
                     }
                     else value = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
                 }
-                cell.Add(new XAttribute("s", format));
+                xml.WriteAttributeString("s", XmlConvert.ToString(format));
                 if (value is string text)
                 {
                     if (text.Length > 32767)
@@ -132,14 +140,23 @@ public static class ReportWorkbook
                     {
                         throw new InvalidDataException("Отчёт содержит недопустимые управляющие символы.");
                     }
-                    cell.Add(new XAttribute("t", "inlineStr"),
-                        new XElement(Sheet + "is", new XElement(Sheet + "t",
-                            new XAttribute(XNamespace.Xml + "space", "preserve"), text)));
+                    xml.WriteAttributeString("t", "inlineStr");
+                    xml.WriteStartElement("is", Sheet.NamespaceName);
+                    xml.WriteStartElement("t", Sheet.NamespaceName);
+                    xml.WriteAttributeString("xml", "space", XNamespace.Xml.NamespaceName, "preserve");
+                    xml.WriteString(text);
+                    xml.WriteEndElement();
+                    xml.WriteEndElement();
                 }
-                else if (value != null) cell.Add(new XElement(Sheet + "v", value));
-                row.Add(cell);
+                else if (value != null)
+                {
+                    xml.WriteStartElement("v", Sheet.NamespaceName);
+                    xml.WriteValue(value);
+                    xml.WriteEndElement();
+                }
+                xml.WriteEndElement();
             }
-            row.WriteTo(xml);
+            xml.WriteEndElement();
         }
     }
 
@@ -233,12 +250,16 @@ public static class ReportWorkbook
                 foreach (var row in o.Rows)
                 {
                     var w = row.Work;
-                    new XElement("Work", new XAttribute("id", w.Id),
-                        new XElement("Name", w.Name), new XElement("Employee", row.EmployeeName),
-                        new XElement("Department", row.DepartmentName), new XElement("Type", row.WorkTypeName),
-                        new XElement("Started", w.Started.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                        new XElement("Finished", w.Finished?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                        new XElement("Hours", w.Hours)).WriteTo(xml);
+                    xml.WriteStartElement("Work");
+                    xml.WriteAttributeString("id", XmlConvert.ToString(w.Id));
+                    xml.WriteElementString("Name", w.Name);
+                    xml.WriteElementString("Employee", row.EmployeeName);
+                    xml.WriteElementString("Department", row.DepartmentName);
+                    xml.WriteElementString("Type", row.WorkTypeName);
+                    xml.WriteElementString("Started", w.Started.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    xml.WriteElementString("Finished", w.Finished?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    xml.WriteElementString("Hours", XmlConvert.ToString(w.Hours));
+                    xml.WriteEndElement();
                 }
                 xml.WriteEndElement();
             }
