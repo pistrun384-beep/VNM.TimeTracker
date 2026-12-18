@@ -388,6 +388,9 @@ internal static class Program
         var mark = (FrameworkElement)check.Template.FindName("Mark", check);
         Require(check.IsChecked == true && mark.IsVisible, "Checked order");
         check.Focus();
+        await Layout(window);
+        var ring = (Border)check.Template.FindName("Ring", check);
+        Require(check.IsKeyboardFocused && ring.BorderBrush != null, "Visible focus ring on order checkbox");
         foreach (var keyEvent in new[] { Keyboard.KeyDownEvent, Keyboard.KeyUpEvent })
             check.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(check)!,
                 Environment.TickCount, Key.Space) { RoutedEvent = keyEvent });
@@ -864,7 +867,7 @@ internal static class Program
             service.OrderReads.Enqueue([first]);
             var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = (int)role };
             await vm.RefreshCommand.ExecuteAsync(null);
-            Require(vm.Items.Length == 2 && vm.Dashboard.TopOrders.Sum(o => o.Hours) == 90.5m &&
+            Require(vm.Items.Length == 2 && vm.Dashboard.TopOrders.Sum(o => o.TotalHours) == 90.5m &&
                 vm.Overall == "90,5 ч" && vm.Dashboard.CompletedCount == 4 &&
                 vm.Dashboard.Latest.All(w => vm.Items.Any(o => o.Number == w.OrderNumber)),
                 "Reconcile a new order between list and overview for " + role);
@@ -1146,6 +1149,20 @@ internal static class Program
                 { RoutedEvent = Mouse.MouseWheelEvent });
             await Layout(window);
             Require(viewer.VerticalOffset > 0, "Mouse wheel scrolls journal");
+            var bar = Descendants<ScrollBar>(viewer).First(b => b.IsVisible &&
+                b.Orientation == Orientation.Vertical && b.Maximum > 0);
+            var track = (Track)bar.Template.FindName("PART_Track", bar);
+            var thumb = track.Thumb;
+            double offset = viewer.VerticalOffset;
+            thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            thumb.RaiseEvent(new DragDeltaEventArgs(0, 24) { RoutedEvent = Thumb.DragDeltaEvent });
+            thumb.RaiseEvent(new DragCompletedEventArgs(0, 24, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            await Layout(window);
+            Require(viewer.VerticalOffset > offset, "Dragging the journal thumb advances the viewport");
+            var headers = Descendants<DataGridColumnHeader>(grid).Where(h => h.Column != null).ToArray();
+            Require(headers.Length > 0 && headers.All(h => !h.Column.CanUserResize &&
+                !Descendants<Thumb>(h).Any(t => t.IsVisible && t.IsHitTestVisible)),
+                "No interactive resize handles for drag or double-click");
             grid.ScrollIntoView(grid.Items[rows.Length - 1]);
             await Layout(window);
             Require(grid.ItemContainerGenerator.ContainerFromIndex(rows.Length - 1) is DataGridRow,
