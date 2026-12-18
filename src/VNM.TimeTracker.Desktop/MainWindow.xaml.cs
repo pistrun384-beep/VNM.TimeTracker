@@ -12,7 +12,6 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer noticeTimer = new();
     private int noticeVersion;
-
     private readonly bool isDemo;
 
     public MainWindow()
@@ -33,6 +32,9 @@ public partial class MainWindow : Window
             StorageMode.Text = "Режим PostgreSQL";
         }
         DataContext = model;
+        // WPF expresses dash lengths in units of the stroke thickness.
+        double circumference = Math.PI * (NoticeRing.Width - NoticeRing.StrokeThickness) / NoticeRing.StrokeThickness;
+        NoticeRing.StrokeDashArray = new System.Windows.Media.DoubleCollection { circumference, circumference };
         noticeTimer.Tick += (_, _) =>
         {
             noticeTimer.Stop();
@@ -52,13 +54,18 @@ public partial class MainWindow : Window
         };
         model.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(model.Editing) && model.Editing)
+                Dispatcher.InvokeAsync(() => EditorCard.BringIntoView(), DispatcherPriority.Loaded);
             if (e.PropertyName != nameof(model.Message) && e.PropertyName != nameof(model.Busy)) return;
             noticeVersion++;
             noticeTimer.Stop();
+            NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, null);
             Notice.BeginAnimation(OpacityProperty, null);
             if (model.Busy || model.Message.Length == 0) return;
             if (Notice.IsVisible) FadeInNotice();
             noticeTimer.Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7);
+            NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty,
+                new DoubleAnimation(0, circumference, noticeTimer.Interval));
             noticeTimer.Start();
         };
         Closing += (_, args) =>
