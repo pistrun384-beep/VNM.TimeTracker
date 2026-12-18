@@ -6,8 +6,18 @@ namespace VNM.TimeTracker.Infrastructure;
 
 internal static class WorkDirectories
 {
-    private static string Clean(string value) =>
-        string.Join(" ", value.Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    internal static string Clean(string value)
+    {
+        // Most stored names already have one ordinary space between words.
+        var text = value.Normalize().Trim();
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (!char.IsWhiteSpace(text[i])) continue;
+            if (text[i] != ' ' || (i > 0 && text[i - 1] == ' '))
+                return string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        }
+        return text;
+    }
 
     internal static bool Same(string left, string right) =>
         string.Equals(Clean(left), Clean(right), StringComparison.OrdinalIgnoreCase);

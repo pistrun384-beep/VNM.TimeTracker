@@ -9,6 +9,9 @@ function Invoke-Checked([string]$program, [string[]]$parameters) {
     & $program @parameters
     if ($LASTEXITCODE) { throw "$program failed" }
 }
+# Print per-operation allocation measurements for the two in-memory paths.
+Invoke-Checked dotnet @('test','tests/VNM.TimeTracker.PostgresTests','-c','Release',
+    '--filter','FullyQualifiedName~BackendAllocationTests','--logger','console;verbosity=detailed')
 Invoke-Checked initdb @('-D',$cluster,'-U','postgres','-A','trust','-E','UTF8','--locale=C')
 # Require the generated application password even on this disposable cluster.
 $hba = Join-Path $cluster 'pg_hba.conf'
@@ -131,6 +134,40 @@ try {
     foreach ($phase in 'write','read','offline') {
         Invoke-Checked dotnet @('run','--no-build','--project',$project,'-c','Release','--',$phase)
     }
+    # Verify actual Desktop exports after restarting WPF. The checker needs no database.
+    Invoke-Checked dotnet @('build','tools/Setup','-c','Release')
+    $checker = 'tools/Setup/bin/Release/net10.0/Setup.dll'
+    $reactor = Join-Path $env:RUNNER_TEMP 'vnm-reactor.json'
+    $all = Join-Path $env:RUNNER_TEMP 'vnm-all.json'
+    $bad = Join-Path $env:RUNNER_TEMP 'vnm-invalid.json'
+    Invoke-Checked dotnet @($checker,'--check-report',$all)
+    Invoke-Checked dotnet @($checker,'--check-report',$reactor,'--reactor')
+    function Assert-RejectedReport([string]$json, [int]$expected) {
+        [IO.File]::WriteAllText($bad, $json)
+        & dotnet $checker --check-report $bad --reactor
+        if ($LASTEXITCODE -ne $expected) { throw "Expected $expected, got $LASTEXITCODE" }
+    }
+    $source = Get-Content -Raw -LiteralPath $reactor
+    # Keep 88 hours to prove that comparing totals alone would miss this error.
+    $wrong = $source | ConvertFrom-Json -AsHashtable -DateKind String
+    $rows = $wrong.orders[0].Rows
+    $rows[0].Work.Hours = 21
+    $rows[1].Work.Hours = 63
+    Assert-RejectedReport ($wrong | ConvertTo-Json -Depth 12) 1
+    foreach ($change in 'duplicate','cancelled','wrongOrder','wrongTotal','wrongDate') {
+        $wrong = $source | ConvertFrom-Json -AsHashtable -DateKind String
+        $rows = $wrong.orders[0].Rows
+        switch ($change) {
+            duplicate  { $rows[1].Work.Id = $rows[0].Work.Id }
+            cancelled  { $rows[1].Work.State = 3 }
+            wrongOrder { $rows[0].Work.OrderNumber = '2' }
+            wrongTotal { $wrong.totalHours = 89 }
+            wrongDate  { $rows[0].Work.Finished = '2025-01-01' }
+        }
+        Assert-RejectedReport ($wrong | ConvertTo-Json -Depth 12) 1
+    }
+    Assert-RejectedReport '{' 2
+    Write-Host 'OK: JSON report checks, including invalid details with a correct total'
 } finally {
     Invoke-Checked pg_ctl @('-D',$cluster,'-w','stop')
 }

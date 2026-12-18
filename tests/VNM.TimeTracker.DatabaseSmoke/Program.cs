@@ -53,7 +53,8 @@ internal static class Program
         vm.RoleIndex = 1;
         await vm.RoleChange;
         var engineer = vm.Engineers.First();
-        var type = vm.Types.First();
+        var type = vm.Types.Single(t => t.Name == "Разработка КД");
+        var archive = vm.Types.Single(t => t.Name == "Передача в архив");
         vm.NavigateCommand.Execute("workspace");
         if (write)
         {
@@ -68,22 +69,24 @@ internal static class Program
                 Check(vm.Selected?.Number == number, "create " + number);
             }
 
-            async Task Add(string hours, WorkState state = WorkState.Completed)
+            async Task Add(string name, string hours, WorkType kind)
             {
                 vm.RoleIndex = 1;
                 await vm.RoleChange;
                 vm.Executor = vm.Engineers.First();
-                vm.SelectedType = vm.Types.First();
-                vm.TaskName = "Работа " + hours;
+                vm.SelectedType = vm.Types.Single(t => t.Id == kind.Id);
+                vm.TaskName = name;
                 vm.Hours = hours;
-                vm.StateIndex = (int)state;
+                vm.StateIndex = (int)WorkState.Completed;
                 vm.Started = vm.Finished = new DateTime(2026, 12, 10);
                 await vm.AddCommand.ExecuteAsync(null);
                 Check(vm.SuccessNotice, "add " + hours);
             }
 
             await Create("1");
-            foreach (var hours in new[] { "20", "64", "4" }) await Add(hours);
+            await Add("Разработка КД на корпусную группу", "20", type);
+            await Add("Разработка общего вида", "64", type);
+            await Add("Передача КД в архив", "4", archive);
             vm.RoleIndex = 0;
             await vm.RoleChange;
             vm.ConfirmCommand.Execute(null);
@@ -103,10 +106,18 @@ internal static class Program
         var summary = vm.Summary;
         summary.SelectAllCommand.Execute(null);
         Check(summary.TotalHours == 90.5m && vm.Rows.Count() == 4, "90.5 h");
+        void Export(string file)
+        {
+            var folder = Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException();
+            ReportWorkbook.Save(UserRole.Economist, System.IO.Path.Combine(folder, file),
+                summary.Snapshot(), summary.FilterLabel, false);
+        }
+        if (!write) Export("vnm-all.json");
         summary.SelectOnly("1");
         Check(summary.TotalHours == 88m && vm.Rows.Count() == 3, "88 h");
         Check(summary.CompletedWorks.All(r => r.EmployeeName == engineer.FullName &&
-            r.DepartmentName == engineer.DepartmentName && r.WorkTypeName == type.Name), "details");
+            r.DepartmentName == engineer.DepartmentName && r.WorkTypeName == (r.Work.Hours == 4m ? archive.Name : type.Name)), "details");
+        if (!write) Export("vnm-reactor.json");
         summary.SelectOnly("2");
         EditorScenario.Export(vm, false);
         Check(summary.TotalHours == 2.5m && vm.Rows.Count() == 1, "2.5 h");
