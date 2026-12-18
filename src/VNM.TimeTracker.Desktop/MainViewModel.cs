@@ -60,7 +60,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private WorkType[] types = [];
     public string DirectoryHint => People != null ? "Выберите исполнителя по подразделению и ID."
         : Kinds != null ? "Выберите тип работы по ID."
-        : string.IsNullOrWhiteSpace(EmployeeText) ? "Введите ФИО или выберите исполнителя из списка."
+        : string.IsNullOrWhiteSpace(EmployeeText) ? "Можно выбрать исполнителя и тип из списков справа."
         : "Введите данные или выберите их из списков. У каждого заказа свой черновик.";
 
     private bool Assigned => People == null && Kinds == null &&
@@ -234,8 +234,6 @@ public partial class MainViewModel : ObservableObject
         Ready = journalReady = journalLoading = false;
         journal = [];
         ResetWork();
-        Executor = null;
-        SelectedType = null;
         Departments = [];
         Engineers = [];
         Types = [];
@@ -302,6 +300,28 @@ public partial class MainViewModel : ObservableObject
             rows.Where(r => r.Work.State == WorkState.Completed)
                 .Select(ToOverview));
 
+    private static bool ContainsAllOrders(IEnumerable<Order> list, IReadOnlyList<OverviewWork> rows)
+    {
+        var numbers = list.Select(o => o.Number).ToHashSet();
+        return rows.All(row => numbers.Contains(row.OrderNumber));
+    }
+
+    // Bracket the overview read with order lists. Retry the reads once, never a write.
+    private async Task<(Order[] Orders, IReadOnlyList<OverviewWork> Rows)> ReadOverviewAsync(
+        UserRole role, long epoch, Order[] list)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var rows = await queries.OverviewAsync(role);
+            if (epoch != roleVersion) return ([], []);
+            var latest = (await orders.ListAsync(role)).ToArray();
+            if (epoch != roleVersion) return ([], []);
+            if (list.SequenceEqual(latest) && ContainsAllOrders(latest, rows)) return (latest, rows);
+            list = latest;
+        }
+        throw new InvalidOperationException("Order list changed during overview refresh.");
+    }
+
     private async Task LoadJournalAsync(Order order, long version)
     {
         long view = viewVersion;
@@ -310,7 +330,8 @@ public partial class MainViewModel : ObservableObject
         {
             var rows = await queries.JournalAsync(Role, order.Number);
             if (version != journalVersion) return;
-            // Refresh the overview only if completed work has changed.
+            IReadOnlyList<OverviewWork>? refreshed = null;
+            // Publish the new overview only after checking the order list.
             if (!MatchesJournal(overviewRows, order.Number, rows))
             {
                 var overview = await queries.OverviewAsync(Role);
@@ -322,7 +343,7 @@ public partial class MainViewModel : ObservableObject
                     if (!MatchesJournal(overview, order.Number, rows))
                         throw new InvalidOperationException("Journal changed during refresh.");
                 }
-                ApplyOverview(overview);
+                refreshed = overview;
             }
             // A different client can close an order without changing a single work row.
             var latest = await orders.ListAsync(Role);
@@ -330,12 +351,13 @@ public partial class MainViewModel : ObservableObject
             var current = latest.FirstOrDefault(o => o.Number == order.Number);
             if (current == null)
                 throw new InvalidOperationException("Selected order is no longer available.");
-            if (current != order)
+            if (!Items.SequenceEqual(latest) || refreshed != null && !ContainsAllOrders(latest, refreshed))
             {
                 // Refresh the list, filters and dashboard together, retaining the editor draft.
                 await RunAsync(order.Number);
                 return;
             }
+            if (refreshed != null) ApplyOverview(refreshed);
             journal = rows;
             journalReady = true;
         }
@@ -360,7 +382,8 @@ public partial class MainViewModel : ObservableObject
         OriginalWork = null;
         creation = null;
         TaskName = Hours = "";
-        initialAssignment = (Executor?.Id, SelectedType?.Id);
+        Executor = null;
+        SelectedType = null;
         editorDay = DateTime.Today;
         Started = Finished = editorDay;
         StateIndex = (int)WorkState.Completed;
@@ -429,8 +452,9 @@ public partial class MainViewModel : ObservableObject
             if (epoch != roleVersion) return false;
             var list = (await orders.ListAsync(role)).ToArray();
             if (epoch != roleVersion) return false;
-            IReadOnlyList<OverviewWork> overview = role == UserRole.Economist
-                ? [] : await queries.OverviewAsync(role);
+            IReadOnlyList<OverviewWork> overview = [];
+            if (role != UserRole.Economist)
+                (list, overview) = await ReadOverviewAsync(role, epoch, list);
             if (epoch != roleVersion) return false;
             var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
             string[] units = [];
@@ -458,10 +482,10 @@ public partial class MainViewModel : ObservableObject
                 catch when (epoch == roleVersion)
                 {
                     // Keep the independent overview available when the report cannot be read.
-                    var fallback = await queries.OverviewAsync(role);
+                    var fallback = await ReadOverviewAsync(role, epoch, list);
                     if (epoch != roleVersion) return false;
-                    Items = list;
-                    ApplyOverview(fallback);
+                    Items = fallback.Orders;
+                    ApplyOverview(fallback.Rows);
                     overviewLoaded = true;
                     throw;
                 }
@@ -480,8 +504,9 @@ public partial class MainViewModel : ObservableObject
                 if (epoch != roleVersion) return false;
                 if (!MatchesJournal(overview, current.Number, entries))
                 {
-                    overview = await queries.OverviewAsync(role);
+                    (list, overview) = await ReadOverviewAsync(role, epoch, list);
                     if (epoch != roleVersion) return false;
+                    current = list.Single(o => o.Number == current.Number);
                     if (!MatchesJournal(overview, current.Number, entries))
                         throw new InvalidOperationException("Journal changed during refresh.");
                 }
@@ -619,8 +644,8 @@ public partial class MainViewModel : ObservableObject
         var work = new Work(original?.Id ?? 0, TaskName.Trim(), SelectedType?.Id ?? 0, time,
             order.Number, Executor?.Id ?? 0, state,
             DateOnly.FromDateTime(start), NeedsEnd ? DateOnly.FromDateTime(Finished!.Value) : null);
-        var request = new WorkInput(work, Executor == null ? EmployeeText : null,
-            SelectedType == null ? TypeText : null, Executor == null ? Department : null);
+        var request = new WorkInput(work, Executor == null ? EmployeeText.Trim() : null,
+            SelectedType == null ? TypeText.Trim() : null, Executor == null ? Department : null);
         var submitted = CurrentDraft();
         await RunAsync(order.Number, async () =>
         {
@@ -635,12 +660,7 @@ public partial class MainViewModel : ObservableObject
             if (Engineer && Selected?.Number == order.Number && CurrentDraft() == submitted)
             {
                 if (submitted.Creation != null) Restore(submitted.Creation);
-                else
-                {
-                    if (Executor == null) EmployeeText = "";
-                    if (SelectedType == null) TypeText = "";
-                    ResetWork();
-                }
+                else ResetWork();
             }
         }, original == null ? "Работа добавлена." : "Изменения сохранены.");
     }

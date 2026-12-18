@@ -412,7 +412,22 @@
                  </DataTemplate>
                 </ComboBox.ItemTemplate>
                </ComboBox>
-               <TextBox x:Name="EmployeeEntry" Text="{Binding EmployeeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Исполнитель"/>
+               <Grid>
+                <TextBox x:Name="EmployeeEntry" Text="{Binding EmployeeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Исполнитель"/>
+                <TextBlock Text="Введите ФИО исполнителя" VerticalAlignment="Center" Margin="11,0" IsHitTestVisible="False"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}">
+                 <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                   <Setter Property="Visibility" Value="Collapsed"/>
+                   <Style.Triggers>
+                    <DataTrigger Binding="{Binding EmployeeText}" Value="">
+                     <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                   </Style.Triggers>
+                  </Style>
+                 </TextBlock.Style>
+                </TextBlock>
+               </Grid>
               </DockPanel>
              </StackPanel>
              <StackPanel>
@@ -429,7 +444,22 @@
                  </DataTemplate>
                 </ComboBox.ItemTemplate>
                </ComboBox>
-               <TextBox x:Name="TypeEntry" Text="{Binding TypeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Тип работы"/>
+               <Grid>
+                <TextBox x:Name="TypeEntry" Text="{Binding TypeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Тип работы"/>
+                <TextBlock Text="Введите тип работы" VerticalAlignment="Center" Margin="11,0" IsHitTestVisible="False"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}">
+                 <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                   <Setter Property="Visibility" Value="Collapsed"/>
+                   <Style.Triggers>
+                    <DataTrigger Binding="{Binding TypeText}" Value="">
+                     <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                   </Style.Triggers>
+                  </Style>
+                 </TextBlock.Style>
+                </TextBlock>
+               </Grid>
               </DockPanel>
              </StackPanel>
             </UniformGrid>

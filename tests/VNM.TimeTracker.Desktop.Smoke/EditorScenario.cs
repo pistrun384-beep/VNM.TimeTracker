@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.Compression;
+using System.Xml.Linq;
 using System.Text.Json;
 using VNM.TimeTracker.Application;
 using VNM.TimeTracker.Desktop;
@@ -33,6 +35,7 @@ internal static class EditorScenario
         }
 
         await Switch(UserRole.Engineer);
+        Check(vm.Executor == null && vm.EmployeeText == "" && vm.TypeText == "", "empty new order");
         var day = new DateTime(2026, 12, 10);
         async Task Add(WorkState state, bool duplicate = false)
         {
@@ -49,7 +52,7 @@ internal static class EditorScenario
             if (duplicate)
                 Check(!vm.SuccessNotice && vm.Message == new DuplicateWork().Message &&
                     vm.Hours == "1" && vm.Rows.Count() == 1, "duplicate kept input");
-            else Check(vm.SuccessNotice && !vm.HasUnsavedInput, "create " + state);
+            else Check(vm.SuccessNotice && !vm.HasUnsavedInput && vm.EmployeeText == "" && vm.TypeText == "", "create " + state);
         }
 
         await Add(WorkState.InProgress);
@@ -105,6 +108,21 @@ internal static class EditorScenario
             var order = root.GetProperty("orders").EnumerateArray().Single();
             Check(root.GetProperty("totalHours").GetDecimal() == 2.5m &&
                 order.GetProperty("Rows").GetArrayLength() == 1, "one exported row");
+        }
+        finally { File.Delete(path); }
+
+        path = Path.ChangeExtension(path, ".xlsx");
+        try
+        {
+            ReportWorkbook.Save(vm.Role, path, vm.Summary.Snapshot(), vm.Summary.FilterLabel, demo);
+            using var archive = ZipFile.OpenRead(path);
+            using var sheet = archive.GetEntry("xl/worksheets/sheet2.xml")!.Open();
+            XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            var rows = XDocument.Load(sheet).Descendants(ns + "row").ToArray();
+            var cells = rows[3].Elements(ns + "c").ToArray();
+            Check(rows.Length == 5 && cells[3].Value == "Смирнова Ирина" &&
+                cells[5].Value == "Сверка проекта" && (decimal)cells[8].Element(ns + "v")! == 2.5m,
+                "XLSX person, type and hours");
         }
         finally { File.Delete(path); }
     }

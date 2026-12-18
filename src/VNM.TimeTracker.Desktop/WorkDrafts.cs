@@ -8,20 +8,18 @@ namespace VNM.TimeTracker.Desktop;
 public partial class MainViewModel
 {
     private sealed record WorkDraft(string Name, string Hours, int State, DateTime? Start,
-        DateTime? End, int? EmployeeId, int? TypeId, DateTime DefaultDay, (int? Employee, int? Type) InitialAssignment,
+        DateTime? End, int? EmployeeId, int? TypeId, DateTime DefaultDay,
         string EmployeeText, string TypeText, string? Department, Work? Original, WorkDraft? Creation,
         IReadOnlyList<Employee>? People, IReadOnlyList<WorkType>? Kinds)
     {
         public bool HasInput => Original != null || Name.Length > 0 || Hours.Length > 0 ||
             State != (int)WorkState.Completed || Start != DefaultDay || End != DefaultDay ||
-            (EmployeeId, TypeId) != InitialAssignment || Department != null ||
-            EmployeeId == null && EmployeeText.Length > 0 || TypeId == null && TypeText.Length > 0;
+            Department != null || EmployeeText.Length > 0 || TypeText.Length > 0;
     }
 
     private readonly Dictionary<string, WorkDraft> drafts = new();
     private string? retryNumber;
     private DateTime editorDay = DateTime.Today;
-    private (int? Employee, int? Type) initialAssignment;
     private WorkDraft? creation;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Editing), nameof(SaveLabel))]
     private Work? originalWork;
@@ -105,7 +103,7 @@ public partial class MainViewModel
     }
 
     private WorkDraft CurrentDraft() => new(TaskName, Hours, StateIndex, Started, Finished,
-        Executor?.Id, SelectedType?.Id, editorDay, initialAssignment, EmployeeText, TypeText, Department,
+        Executor?.Id, SelectedType?.Id, editorDay, EmployeeText, TypeText, Department,
         OriginalWork, creation, People, Kinds);
 
     public bool HasUnsavedInput => (!Manager && (orderDraft.Number.Length > 0 ||
@@ -120,9 +118,6 @@ public partial class MainViewModel
     private void Restore(WorkDraft draft)
     {
         editorDay = draft.DefaultDay;
-        initialAssignment = (
-            Engineers.FirstOrDefault(e => e.Id == draft.InitialAssignment.Employee)?.Id,
-            Types.FirstOrDefault(t => t.Id == draft.InitialAssignment.Type)?.Id);
         TaskName = draft.Name;
         Hours = draft.Hours;
         StateIndex = draft.State;
@@ -150,8 +145,6 @@ public partial class MainViewModel
             return;
         }
 
-        Executor = order != null && Engineers.Length == 1 ? Engineers[0] : null;
-        SelectedType = order != null && Types.Length == 1 ? Types[0] : null;
         ResetWork();
     }
 

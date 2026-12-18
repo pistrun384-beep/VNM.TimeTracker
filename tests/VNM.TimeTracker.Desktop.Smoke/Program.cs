@@ -58,6 +58,8 @@ internal static class Program
                 var typeEntry = (TextBox)window.FindName("TypeEntry");
                 var employeeList = (ComboBox)window.FindName("EmployeeList");
                 var typeList = (ComboBox)window.FindName("TypeList");
+                Require(Text(window).Contains("Введите ФИО исполнителя") && Text(window).Contains("Введите тип работы"),
+                    "Both placeholders visible in empty form");
                 employeeList.SelectedItem = vm.Engineers.Last();
                 Require(!vm.CanAdd && !Text(window).Contains("Выберите тип работы."), "No type reminder");
                 typeList.SelectedItem = vm.Types.Last();
@@ -133,7 +135,9 @@ internal static class Program
                 }
                 await vm.AddCommand.ExecuteAsync(null);
                 await Layout(window);
-                Require(!vm.HasUnsavedInput, "Clear saved draft");
+                Require(!vm.HasUnsavedInput && vm.Executor == null && vm.SelectedType == null &&
+                    employeeEntry.Text == "" && typeEntry.Text == "" && Text(window).Contains("Введите тип работы"),
+                    "Clear selected IDs, text and draft after creation");
                 Require(vm.SuccessNotice && Text(window).Contains("Работа добавлена."), "Save notification");
                 vm.RoleIndex = 2;
                 await vm.RoleChange;
@@ -503,6 +507,7 @@ internal static class Program
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
             await CheckSearch(window, summary.Snapshot()[0]);
+            await CheckConcurrentOverview(summary.Snapshot());
             await CheckNavigation(window, summary.Snapshot());
 
             var employeeName = summary.CompletedWorks.Single(r => r.Work.OrderNumber == "T-2").EmployeeName;
@@ -579,9 +584,10 @@ internal static class Program
             new(4, "Инженер Б", "Инженер", "Отдел Б", UserRole.Engineer, true)
         ];
 
+        public Queue<Order[]> OrderReads { get; } = new();
         public Task<IReadOnlyList<Order>> ListAsync(UserRole role) => FailRead
             ? throw new IOException("private detail")
-            : Task.FromResult<IReadOnlyList<Order>>(data.Select(r => r.Order).ToArray());
+            : Task.FromResult<IReadOnlyList<Order>>(OrderReads.TryDequeue(out var list) ? list : data.Select(r => r.Order).ToArray());
         public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> numbers)
         {
             ReportReads++;
@@ -849,6 +855,34 @@ internal static class Program
         }
     }
 
+    private static async Task CheckConcurrentOverview(OrderReport[] data)
+    {
+        var first = data.Single(r => r.Order.Number == "1").Order;
+        foreach (var role in new[] { UserRole.Manager, UserRole.Engineer, UserRole.Economist })
+        {
+            var service = new TestServices(data) { FailReport = role == UserRole.Economist };
+            service.OrderReads.Enqueue([first]);
+            var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = (int)role };
+            await vm.RefreshCommand.ExecuteAsync(null);
+            Require(vm.Items.Length == 2 && vm.Dashboard.TopOrders.Sum(o => o.Hours) == 90.5m &&
+                vm.Overall == "90,5 ч" && vm.Dashboard.CompletedCount == 4 &&
+                vm.Dashboard.Latest.All(w => vm.Items.Any(o => o.Number == w.OrderNumber)),
+                "Reconcile a new order between list and overview for " + role);
+            if (role == UserRole.Economist) continue;
+            vm.InspectCommand.Execute(vm.Items.Single(o => o.Number == "T-2"));
+            Require(vm.Total == "2,5 ч", "New order opens its own journal");
+            if (vm.Engineer) vm.TaskName = "Не потерять";
+            for (int i = 0; i < 3; i++) service.OrderReads.Enqueue([first]);
+            await vm.RefreshCommand.ExecuteAsync(null);
+            Require(!vm.Ready && vm.Dashboard.CompletedCount == 0 && service.OrderReads.Count == 0,
+                "Bound retries on inconsistent order reads");
+            await vm.RefreshCommand.ExecuteAsync(null);
+            Require(vm.Ready && vm.Selected?.Number == "T-2" && (!vm.Engineer || vm.TaskName == "Не потерять"),
+                "Recovery keeps order and editor");
+        }
+        Console.WriteLine("OK: consistent overview after concurrent creation and bounded retry.");
+    }
+
     private static async Task CheckNavigation(MainWindow window, OrderReport[] data)
     {
         var original = window.DataContext;
@@ -990,7 +1024,7 @@ internal static class Program
         directory.Staff = [staff[0]];
         var clean = new MainViewModel(directory, directory, directory, directory, directory, directory) { RoleIndex = 1 };
         await clean.RefreshCommand.ExecuteAsync(null);
-        Require(clean.Executor?.Id == staff[0].Id && !clean.HasUnsavedInput, "Automatic employee is clean");
+        Require(clean.Executor == null && clean.EmployeeText == "" && !clean.HasUnsavedInput, "No automatic employee");
         directory.Staff = [staff[1]];
         await clean.RefreshCommand.ExecuteAsync(null);
         Require(clean.Executor == null && !clean.HasUnsavedInput, "Removed default is not an edit");
@@ -1067,6 +1101,8 @@ internal static class Program
         Require(vm.Selected?.Number == "T-2" && !vm.HasUnsavedInput && vm.TaskName == "" &&
             vm.Hours == "" && service.Writes == 1, "No duplicate draft or write after success");
 
+        vm.Executor = vm.Engineers.Single();
+        vm.SelectedType = vm.Types.Last();
         vm.TaskName = "Конфликт";
         vm.Hours = "1";
         service.RejectAndClose = true;
@@ -1103,6 +1139,13 @@ internal static class Program
             grid.DataContext = model;
             await Layout(window);
             Require(grid.Items.Count == rows.Length, "Large grid count");
+            var viewer = Descendants<ScrollViewer>(grid).First(v => v.ScrollableHeight > 0);
+            viewer.ScrollToTop();
+            await Layout(window);
+            viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
+                { RoutedEvent = Mouse.MouseWheelEvent });
+            await Layout(window);
+            Require(viewer.VerticalOffset > 0, "Mouse wheel scrolls journal");
             grid.ScrollIntoView(grid.Items[rows.Length - 1]);
             await Layout(window);
             Require(grid.ItemContainerGenerator.ContainerFromIndex(rows.Length - 1) is DataGridRow,
