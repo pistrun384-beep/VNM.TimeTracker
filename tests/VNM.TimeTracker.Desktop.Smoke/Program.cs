@@ -58,7 +58,8 @@ internal static class Program
                 Require(!vm.CanAdd && !Text(window).Contains("Выберите тип работы."), "No type reminder");
                 vm.SelectedType = vm.Types.Last();
                 Require(!vm.CanAdd, "Incomplete work cannot be submitted");
-                vm.TaskName = "Проверка чертежей";
+                const string draftName = "Проверка чертежей";
+                vm.TaskName = draftName;
                 vm.Started = vm.Finished = new DateTime(2026, 12, 12);
                 vm.Hours = "2,5";
                 var list = (ListBox)window.FindName("OrderList");
@@ -69,21 +70,34 @@ internal static class Program
                 vm.NavigateCommand.Execute("overview");
                 vm.InspectCommand.Execute(vm.Items.Single(o => o.Number == "T-2"));
                 await Layout(window);
-                Require(vm.TaskName == "Проверка чертежей" && vm.Hours == "2,5" &&
+                Require(vm.TaskName == draftName && vm.Hours == "2,5" &&
                     vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
                     vm.Started == new DateTime(2026, 12, 12), "Restore draft from overview");
-                vm.RoleIndex = 0;
-                await vm.RoleChange;
-                await Layout(window);
-                Require(vm.Manager && vm.TaskName == "" && vm.Hours == "" && vm.Executor == null &&
-                    vm.SelectedType == null && vm.HasUnsavedInput, "Hide engineer draft from manager");
-                vm.RoleIndex = 1;
-                await vm.RoleChange;
-                await Layout(window);
-                Require(vm.Selected?.Number == "T-2" && vm.TaskName == "Проверка чертежей" &&
-                    vm.Hours == "2,5" && vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
-                    vm.Started == new DateTime(2026, 12, 12) && vm.Finished == vm.Started && vm.CanAdd,
-                    "Restore complete engineer draft after switching roles");
+                var taskEditor = Descendants<TextBox>(window).Single(box =>
+                    box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path?.Path == nameof(MainViewModel.TaskName));
+                Require(taskEditor.IsVisible && taskEditor.Text == draftName && Text(window).Contains(draftName),
+                    "Engineer draft is visible in the editor before switching roles");
+                foreach (var role in new[] { UserRole.Manager, UserRole.Economist })
+                {
+                    vm.RoleIndex = (int)role;
+                    await vm.RoleChange;
+                    await Layout(window);
+                    Require(vm.Role == role && vm.Ready && vm.TaskName == "" && vm.Hours == "" &&
+                        vm.Executor == null && vm.SelectedType == null && vm.HasUnsavedInput,
+                        $"Keep engineer draft private from {role}");
+                    Require(!taskEditor.IsVisible && !Text(window).Any(text => text.Contains(draftName)),
+                        $"No engineer draft in the visible {role} interface");
+
+                    vm.RoleIndex = (int)UserRole.Engineer;
+                    await vm.RoleChange;
+                    await Layout(window);
+                    Require(vm.Selected?.Number == "T-2" && vm.TaskName == draftName &&
+                        vm.Hours == "2,5" && vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
+                        vm.Started == new DateTime(2026, 12, 12) && vm.Finished == vm.Started && vm.CanAdd,
+                        $"Restore complete engineer draft after {role}");
+                    Require(taskEditor.IsVisible && taskEditor.Text == draftName,
+                        $"Engineer sees the restored draft after {role}");
+                }
                 await vm.AddCommand.ExecuteAsync(null);
                 await Layout(window);
                 Require(!vm.HasUnsavedInput, "Clear saved draft");
@@ -946,6 +960,7 @@ internal static class Program
     {
         if (node is UIElement { IsVisible: false }) yield break;
         if (node is TextBlock block) yield return block.Text;
+        if (node is TextBox editor) yield return editor.Text;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
             foreach (var value in Text(VisualTreeHelper.GetChild(node, i))) yield return value;
     }
