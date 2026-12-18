@@ -171,7 +171,8 @@ public partial class MainViewModel : ObservableObject
     };
     public string Status => Selected switch
     {
-        null => "Нет заказа", { IsCompleted: true } => "Закрыт", _ => "Открыт"
+        null => "Нет заказа", _ when !journalReady => "—",
+        { IsCompleted: true } => "Закрыт", _ => "Открыт"
     };
     public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal.Select(r => r.Work), Selected.Number));
     public string Overall => Dashboard.Hours;
@@ -319,6 +320,18 @@ public partial class MainViewModel : ObservableObject
                 }
                 ApplyOverview(overview);
             }
+            // A different client can close an order without changing a single work row.
+            var latest = await orders.ListAsync(Role);
+            if (version != journalVersion) return;
+            var current = latest.FirstOrDefault(o => o.Number == order.Number);
+            if (current == null)
+                throw new InvalidOperationException("Selected order is no longer available.");
+            if (current != order)
+            {
+                // Refresh the list, filters and dashboard together, retaining the editor draft.
+                await RunAsync(order.Number);
+                return;
+            }
             journal = rows;
             journalReady = true;
         }
@@ -331,6 +344,7 @@ public partial class MainViewModel : ObservableObject
         }
 
         journalLoading = false;
+        OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(Editable));
         OnPropertyChanged(nameof(CanAdd));
         OnPropertyChanged(nameof(Total));

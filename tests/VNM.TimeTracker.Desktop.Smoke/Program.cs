@@ -719,7 +719,36 @@ internal static class Program
             await Layout(window);
             Require(Top() == top, "Progress indicator must not shift layout");
             vm.Busy = false;
-            Console.WriteLine("OK: stable navigation and out-of-order journal responses.");
+            // Closing the order on a second client does not change its journal.
+            vm.RoleIndex = (int)UserRole.Engineer;
+            await vm.RoleChange;
+            vm.TaskName = "До закрытия";
+            vm.HighlightedOrder = vm.Items.Single(o => o.Number == "1");
+            data[index] = data[index] with { Order = previous.Order with { IsCompleted = true } };
+            vm.HighlightedOrder = vm.Items.Single(o => o.Number == "T-2");
+            await Layout(window);
+            Require(vm.Selected is { Number: "T-2", IsCompleted: true } && vm.Status == "Закрыт" &&
+                !vm.Editable && !vm.CanAdd && vm.TaskName == "До закрытия" && vm.Dashboard.Closed == 1 &&
+                vm.Total == "4 ч", "Remote closure locks the editor without losing the draft");
+            await vm.AddCommand.ExecuteAsync(null);
+            Require(service.Writes == 0, "Closed order must not receive a write");
+
+            string Field(string name) => ((TextBlock)window.FindName(name)).Text;
+            service.FailReport = true;
+            vm.RoleIndex = (int)UserRole.Economist;
+            await vm.RoleChange;
+            await Layout(window);
+            Require(!vm.Ready && !vm.Summary.CanExport && Field("ReportTotal") == "—" &&
+                Field("ReportRows") == "—" && Field("ReportSelected") == "—", "Failed report hides totals");
+            service.FailReport = false;
+            await vm.RefreshCommand.ExecuteAsync(null);
+            await Layout(window);
+            Require(vm.Ready && Field("ReportTotal") == "92 ч" && Field("ReportRows") == "4" &&
+                Field("ReportSelected") == "2 из 2", "Restore report after failure");
+            vm.Summary.Query = "несуществующая работа";
+            await Layout(window);
+            Require(Field("ReportTotal") == "0 ч" && Field("ReportRows") == "0", "Valid empty report after recovery");
+            Console.WriteLine("OK: navigation, concurrent closure and report recovery.");
         }
         finally
         {
@@ -735,6 +764,22 @@ internal static class Program
         Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
         void Select(string number) => vm.HighlightedOrder = vm.Items.Single(o => o.Number == number);
         var day = new DateTime(2026, 12, 12);
+        var directory = new TestServices(data);
+        var staff = directory.Staff;
+        directory.Staff = [staff[0]];
+        var clean = new MainViewModel(directory, directory, directory, directory, directory, directory) { RoleIndex = 1 };
+        await clean.RefreshCommand.ExecuteAsync(null);
+        Require(clean.Executor?.Id == staff[0].Id && !clean.HasUnsavedInput, "Automatic employee is clean");
+        directory.Staff = [staff[1]];
+        await clean.RefreshCommand.ExecuteAsync(null);
+        Require(clean.Executor == null && !clean.HasUnsavedInput, "Removed default is not an edit");
+        clean.Executor = clean.Engineers.Single();
+        Require(clean.HasUnsavedInput, "Explicit replacement is an edit");
+        clean.TaskName = "Не терять";
+        directory.Staff = [];
+        await clean.RefreshCommand.ExecuteAsync(null);
+        Require(clean.Executor == null && clean.TaskName == "Не терять" && clean.HasUnsavedInput,
+            "Directory changes preserve entered text");
         await Refresh();
         Select("T-2");
         Require(!vm.HasUnsavedInput, "Untouched editor is clean");

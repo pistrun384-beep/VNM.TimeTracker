@@ -38,7 +38,10 @@ public partial class MainViewModel
         if (order != null && drafts.Remove(order.Number, out var draft))
         {
             editorDay = draft.DefaultDay;
-            initialAssignment = draft.InitialAssignment;
+            // A removed directory item is no longer a selectable default.
+            initialAssignment = (
+                Engineers.FirstOrDefault(e => e.Id == draft.InitialAssignment.Employee)?.Id,
+                Types.FirstOrDefault(t => t.Id == draft.InitialAssignment.Type)?.Id);
             TaskName = draft.Name;
             Hours = draft.Hours;
             StateIndex = draft.State;
