@@ -58,8 +58,21 @@ public sealed class BackendAllocationTests(ITestOutputHelper output)
             .Where(w => w.OrderNumber == number && w.State == WorkState.Completed).Sum(w => w.Hours);
         Compare("Total-array", () => Totals(rows, OriginalTotal), () => Totals(rows, Report.Total));
         var journal = rows.Select(w => new ReportRow(w, "Иванов", "КБ", "КД")).ToArray();
-        var projected = journal.Select(r => r.Work);
-        Compare("Total-journal", () => Totals(projected, OriginalTotal), () => Totals(projected, Report.Total));
+        decimal JournalBatch(IReadOnlyList<ReportRow> source, bool original)
+        {
+            decimal total = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var number = i % 2 == 0 ? "1" : "01";
+                total += original
+                    ? OriginalTotal(source.Select(r => r.Work), number)
+                    : Report.JournalTotal(source, number);
+            }
+            return total;
+        }
+        var list = journal.ToList();
+        Compare("Total-demo", () => JournalBatch(journal, true), () => JournalBatch(journal, false));
+        Compare("Total-list", () => JournalBatch(list, true), () => JournalBatch(list, false));
     }
 
     private void Compare<T>(string name, Func<T> previous, Func<T> current)
