@@ -243,6 +243,7 @@ public partial class MainViewModel : ObservableObject
         UpdateScreen();
         if (!Enum.IsDefined(Role))
         {
+            RoleChange = Task.CompletedTask;
             retryNumber = number;
             Items = [];
             Selected = null;
@@ -474,10 +475,18 @@ public partial class MainViewModel : ObservableObject
         finally { if (epoch == roleVersion) Busy = false; }
     }
 
+    private bool AllowCommand(Operation operation)
+    {
+        if (Access.Allows(Role, operation)) return true;
+        SuccessNotice = false;
+        Message = Denied;
+        return false;
+    }
+
     [RelayCommand]
     private async Task CreateAsync()
     {
-        if (!Manager || !Ready || Busy) return;
+        if (!AllowCommand(Operation.Create) || !Ready || Busy) return;
         var order = new Order(Number.Trim(), Designation.Trim(), Title.Trim(), false);
         if (order.Number == "" || order.Name == "" || order.Designation == "")
         {
@@ -491,12 +500,19 @@ public partial class MainViewModel : ObservableObject
             Message = "Этот номер уже занят.";
             return;
         }
-        if (await RunAsync(order.Number, () => orders.CreateAsync(Role, order), "Заказ создан."))
-            Number = Designation = Title = "";
+        var submitted = (Number, Designation, Title);
+        await RunAsync(order.Number, async () =>
+        {
+            await orders.CreateAsync(Role, order);
+            // The manager may have left the editor before the write completed.
+            if (orderDraft == submitted) orderDraft = ("", "", "");
+            if (Manager && (Number, Designation, Title) == submitted)
+                Number = Designation = Title = "";
+        }, "Заказ создан.");
     }
 
     [RelayCommand]
-    private void Confirm() => Confirming = Manager && Editable;
+    private void Confirm() => Confirming = AllowCommand(Operation.Close) && Editable && !Busy;
 
     [RelayCommand]
     private void Cancel() => Confirming = false;
@@ -504,14 +520,14 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task CloseAsync()
     {
-        if (!Manager || !Editable || !Confirming || Selected is not { } order) return;
+        if (!AllowCommand(Operation.Close) || Busy || !Editable || !Confirming || Selected is not { } order) return;
         await RunAsync(order.Number, () => orders.CompleteAsync(Role, order.Number), "Заказ закрыт.");
     }
 
     [RelayCommand]
     private async Task AddAsync()
     {
-        if (!Engineer || !Editable || Busy || Selected is not { } order) return;
+        if (!AllowCommand(Operation.Add) || !Editable || Busy || Selected is not { } order) return;
         if (string.IsNullOrWhiteSpace(TaskName) || StateIndex < 0 || StateIndex >= States.Length)
         {
             SuccessNotice = false;
@@ -542,11 +558,15 @@ public partial class MainViewModel : ObservableObject
         }
         var work = new Work(0, TaskName.Trim(), type.Id, time, order.Number, employee.Id, state,
             DateOnly.FromDateTime(start), NeedsEnd ? DateOnly.FromDateTime(Finished!.Value) : null);
+        var submitted = CurrentDraft();
         await RunAsync(order.Number, async () =>
         {
             await works.AddAsync(Role, work);
-            // The write succeeded even if reloading the journal later fails.
-            ResetWork();
+            // Drop only the saved draft, even if a role change moved it into the cache.
+            if (drafts.TryGetValue(order.Number, out var cached) && cached == submitted)
+                drafts.Remove(order.Number);
+            if (Engineer && Selected?.Number == order.Number && CurrentDraft() == submitted)
+                ResetWork();
         }, "Работа добавлена.");
     }
 }
