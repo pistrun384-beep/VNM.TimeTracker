@@ -12,6 +12,31 @@ public partial class BusinessTests
     private const string Dept = "КБ Реакторов";
 
     [Fact]
+    public async Task DirectoryLookupRespectsDepartmentAndStreamsInterleavedOrders()
+    {
+        await using var db = ProductionContext.FromEnvironment();
+        db.Add(new Department(number, number));
+        await db.SaveChangesAsync();
+        var local = new Employee(0, number, "Инженер", number, Writer, true);
+        db.AddRange(local, new Employee(0, number, "Инженер", Dept, Writer, true));
+        await db.SaveChangesAsync();
+        var other = number + "2";
+        await service.CreateAsync(UserRole.Manager, OrderData);
+        await service.CreateAsync(UserRole.Manager, OrderData with { Number = other });
+        var request = new WorkInput(Row with { EmployeeId = 0 }, " " + number + " ", Department: number);
+        var first = await service.CreateWorkAsync(Writer, request);
+        Assert.Equal(local.Id, first.EmployeeId);
+        await service.CreateWorkAsync(Writer, new(Row with { OrderNumber = other }));
+        var last = await service.CreateWorkAsync(Writer, new(Row with { Hours = 3m }));
+        var report = await service.BuildAsync(UserRole.Economist, [other, number, number, number + "missing"]);
+        Assert.Equal(2, report.Count);
+        var selected = Assert.Single(report, r => r.Order.Number == number);
+        Assert.Equal(new[] { first.Id, last.Id }, selected.Rows.Select(r => r.Work.Id));
+        Assert.Equal(4.25m, selected.TotalHours);
+        Assert.Empty(await service.BuildAsync(UserRole.Economist, [number + "missing"]));
+    }
+
+    [Fact]
     public async Task FreeInputAcrossOrdersReusesBothDirectories()
     {
         await service.CreateAsync(UserRole.Manager, OrderData);

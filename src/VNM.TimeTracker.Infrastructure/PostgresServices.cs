@@ -11,27 +11,27 @@ public sealed class PostgresServices : IOrderService, IWorkService, IWorkEditor,
     async Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync()
     {
         await using var db = Open();
-        return await db.Set<Employee>().Where(e => e.IsActive).OrderBy(e => e.Id).ToListAsync();
+        return await db.Set<Employee>().AsNoTracking().Where(e => e.IsActive).OrderBy(e => e.Id).ToListAsync();
     }
 
     async Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync()
     {
         await using var db = Open();
-        return await db.Set<WorkType>().OrderBy(t => t.Id).ToListAsync();
+        return await db.Set<WorkType>().AsNoTracking().OrderBy(t => t.Id).ToListAsync();
     }
 
     public async Task<IReadOnlyList<Order>> ListAsync(UserRole role)
     {
         Access.Demand(role, Operation.Orders);
         await using var db = Open();
-        return await db.Set<Order>().OrderBy(o => o.Number).ToListAsync();
+        return await db.Set<Order>().AsNoTracking().OrderBy(o => o.Number).ToListAsync();
     }
 
     public async Task<IReadOnlyList<ReportRow>> JournalAsync(UserRole role, string orderNumber)
     {
         Access.Demand(role, Operation.Journal);
         await using var db = Open();
-        return await (from w in db.Set<Work>()
+        return await (from w in db.Set<Work>().AsNoTracking()
                       join e in db.Set<Employee>() on w.EmployeeId equals e.Id
                       join t in db.Set<WorkType>() on w.WorkTypeId equals t.Id
                       where w.OrderNumber == orderNumber
@@ -118,8 +118,8 @@ public sealed class PostgresServices : IOrderService, IWorkService, IWorkEditor,
         if (input.EmployeeName != null || input.TypeName != null || input.Department != null)
             work = await WorkDirectories.ResolveAsync(db, input);
 
-        if (!await db.Set<Employee>().AnyAsync(e => e.Id == work.EmployeeId && e.IsActive && e.Role == UserRole.Engineer)
-            || !await db.Set<WorkType>().AnyAsync(t => t.Id == work.WorkTypeId))
+        if (!await db.Set<Employee>().AnyAsync(e => e.Id == work.EmployeeId && e.IsActive &&
+            e.Role == UserRole.Engineer && db.Set<WorkType>().Any(t => t.Id == work.WorkTypeId)))
             throw new ArgumentException("Проверьте исполнителя и тип работы.");
 
         // All service writers hold the same order lock until commit, including legacy AddAsync.
@@ -140,8 +140,8 @@ public sealed class PostgresServices : IOrderService, IWorkService, IWorkEditor,
     public async Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role)
     {
         Access.Demand(role, Operation.Overview);
-        await using var db = ProductionContext.FromEnvironment();
-        return await (from w in db.Set<Work>()
+        await using var db = Open();
+        return await (from w in db.Set<Work>().AsNoTracking()
                       join t in db.Set<WorkType>() on w.WorkTypeId equals t.Id
                       where w.State == WorkState.Completed
                       orderby w.Id
@@ -156,16 +156,29 @@ public sealed class PostgresServices : IOrderService, IWorkService, IWorkEditor,
         if (ids.Length == 0) return [];
         await using var db = Open();
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
-        var orders = await db.Set<Order>().Where(o => ids.Contains(o.Number)).OrderBy(o => o.Number).ToListAsync();
-        var rows = await (from w in db.Set<Work>()
-                          join e in db.Set<Employee>() on w.EmployeeId equals e.Id
-                          join t in db.Set<WorkType>() on w.WorkTypeId equals t.Id
-                          where ids.Contains(w.OrderNumber) && w.State == WorkState.Completed
-                          orderby w.Id
-                          select new ReportRow(w, e.FullName, e.DepartmentName, t.Name)).ToListAsync();
+        var orders = await db.Set<Order>().AsNoTracking().Where(o => ids.Contains(o.Number))
+            .OrderBy(o => o.Number).ToListAsync();
+        if (orders.Count == 0) return [];
+        var rows = (from w in db.Set<Work>().AsNoTracking()
+                    join e in db.Set<Employee>() on w.EmployeeId equals e.Id
+                    join t in db.Set<WorkType>() on w.WorkTypeId equals t.Id
+                    where ids.Contains(w.OrderNumber) && w.State == WorkState.Completed
+                    orderby w.Id
+                    select new ReportRow(w, e.FullName, e.DepartmentName, t.Name)).AsAsyncEnumerable();
+        // Keep only the buckets exposed by the report. The query already supplies work ID order.
+        var groups = new Dictionary<string, List<ReportRow>>(orders.Count);
+        await foreach (var row in rows)
+        {
+            if (!groups.TryGetValue(row.Work.OrderNumber, out var group))
+                groups.Add(row.Work.OrderNumber, group = new List<ReportRow>());
+            group.Add(row);
+        }
         await tx.CommitAsync();
-        var groups = rows.ToLookup(r => r.Work.OrderNumber);
-        return orders.Select(o => new OrderReport(o, groups[o.Number].ToArray(),
-            groups[o.Number].Sum(r => r.Work.Hours))).ToArray();
+        return orders.Select(order =>
+        {
+            if (!groups.TryGetValue(order.Number, out var group))
+                return new OrderReport(order, [], 0m);
+            return new OrderReport(order, group.AsReadOnly(), group.Sum(row => row.Work.Hours));
+        }).ToArray();
     }
 }
