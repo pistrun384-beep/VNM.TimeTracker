@@ -1157,6 +1157,7 @@ internal static class Program
         var service = new TestServices([large]);
         var model = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 2 };
         await model.RefreshCommand.ExecuteAsync(null);
+        CheckReportCosts(model, large);
         var grid = (DataGrid)window.FindName("Journal");
         try
         {
@@ -1204,6 +1205,58 @@ internal static class Program
             Console.WriteLine("OK: WPF grid, 50000 rows, scroll, filter and reset.");
         }
         finally { grid.ClearValue(FrameworkElement.DataContextProperty); }
+    }
+
+    // Compare identical inputs on Windows CI. Timings are diagnostic, not pass/fail thresholds.
+    private static void CheckReportCosts(MainViewModel model, OrderReport large)
+    {
+        static void Measure(string name, Action action)
+        {
+            action();
+            var timer = new System.Diagnostics.Stopwatch();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            timer.Start();
+            for (int i = 0; i < 3; i++) action();
+            timer.Stop();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Console.WriteLine($"PERF {name}: {timer.Elapsed.TotalMilliseconds / 3:F1} ms, {bytes / 3} bytes per run");
+        }
+
+        var rows = large.Rows.Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name,
+            r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray();
+        Measure("overview-50000", () =>
+        {
+            var dashboard = new MainViewModel.DashboardSnapshot([large.Order], rows);
+            Require(dashboard.TopOrders.Single().TotalHours == large.TotalHours &&
+                dashboard.Latest.First().Id == 50000, "Large overview totals and latest");
+        });
+        Measure("journal-source-50000", () =>
+        {
+            var items = model.Rows.ToArray();
+            Require(items.Length == 50000, "Journal source size");
+        });
+        var selection = new ReportSelection();
+        selection.Load([large]);
+        Measure("filter-50000", () =>
+        {
+            selection.Query = "Чертёж";
+            Require(selection.RowCount == 49999, "All but multi-line row match");
+            selection.Query = "Чертёж №50000";
+            Require(selection.RowCount == 1, "Narrowed search");
+            selection.ResetFiltersCommand.Execute(null);
+            Require(selection.TotalHours == large.TotalHours, "Reset large report");
+        });
+
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".xlsx");
+        var subset = large.Rows.Take(10000).ToArray();
+        var report = large with { Rows = subset, TotalHours = subset.Sum(r => r.Work.Hours) };
+        try
+        {
+            Measure("xlsx-10000", () =>
+                ReportWorkbook.Save(UserRole.Economist, path, [report], "Проверка", true));
+            CheckWorkbook(path, 1, subset.Length, report.TotalHours, true, "Проверка");
+        }
+        finally { File.Delete(path); }
     }
 
     private static void CheckWorkbook(string path, int orders, int works, decimal total,
