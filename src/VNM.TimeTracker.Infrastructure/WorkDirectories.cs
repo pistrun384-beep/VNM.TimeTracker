@@ -22,13 +22,16 @@ internal static class WorkDirectories
             work.WorkTypeId != 0 || string.IsNullOrWhiteSpace(input.TypeName))
             throw new ArgumentException("Укажите ID или название типа работы.");
 
-        // One transaction lock for directory resolution across different orders.
-        // Existing ID-only writes never need it. Released on commit or rollback.
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(861240, 1)");
+        // Shared until commit for compatibility with older clients using the exclusive global lock.
+        // Take keyed locks in a fixed order (employee, type), never by department:
+        // a lookup without a department must see a concurrent insert in any department.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(861240, 1)");
+        if (input.EmployeeName is { } employeeKey) await LockAsync(db, 861241, employeeKey);
+        if (input.TypeName is { } typeKey) await LockAsync(db, 861242, typeKey);
         if (input.EmployeeName is { } employee)
         {
             var name = Clean(employee);
-            var people = db.Set<Employee>().AsNoTracking();
+            var people = Employees(db, name).AsNoTracking();
             if (input.Department != null)
                 people = people.Where(e => e.DepartmentName == input.Department);
             var eligible = new List<Employee>();
@@ -66,7 +69,7 @@ internal static class WorkDirectories
         {
             var name = Clean(type);
             var matches = new List<WorkType>();
-            await foreach (var item in db.Set<WorkType>().AsNoTracking().AsAsyncEnumerable())
+            await foreach (var item in Types(db, name).AsNoTracking().OrderBy(t => t.Id).AsAsyncEnumerable())
                 if (string.Equals(Clean(item.Name), name, StringComparison.OrdinalIgnoreCase))
                     matches.Add(item);
             if (matches.Count > 1)
@@ -81,5 +84,41 @@ internal static class WorkDirectories
             work = work with { WorkTypeId = selected.Id };
         }
         return work;
+    }
+
+    private static Task LockAsync(ProductionContext db, int directory, string value)
+    {
+        var key = Clean(value).ToUpperInvariant();
+        return db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({directory}, hashtext({key}))");
+    }
+
+    // SQL filters common Russian/Latin names independently of the cluster's locale.
+    // Always retain exceptional rows (other alphabets, combining marks, unusual spaces)
+    // for the original .NET NFC + OrdinalIgnoreCase comparison. Never use SQL as final equality.
+    private const string Lower = "abcdefghijklmnopqrstuvwxyzабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+    private const string Upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ";
+    private const string Other = "[^" + Lower + Upper + "0-9 ._()-]";
+
+    private static IQueryable<Employee> Employees(ProductionContext db, string name)
+    {
+        if (System.Text.RegularExpressions.Regex.IsMatch(name, Other)) return db.Set<Employee>();
+        var key = name.ToUpperInvariant();
+        return db.Set<Employee>().FromSqlInterpolated($"""
+            SELECT * FROM "Employee"
+            WHERE "FullName" COLLATE "C" ~ {Other}
+               OR translate(regexp_replace(btrim("FullName"), ' +', ' ', 'g'), {Lower}, {Upper}) = {key}
+            """);
+    }
+
+    private static IQueryable<WorkType> Types(ProductionContext db, string name)
+    {
+        if (System.Text.RegularExpressions.Regex.IsMatch(name, Other)) return db.Set<WorkType>();
+        var key = name.ToUpperInvariant();
+        return db.Set<WorkType>().FromSqlInterpolated($"""
+            SELECT * FROM "WorkType"
+            WHERE "Name" COLLATE "C" ~ {Other}
+               OR translate(regexp_replace(btrim("Name"), ' +', ' ', 'g'), {Lower}, {Upper}) = {key}
+            """);
     }
 }
