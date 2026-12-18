@@ -71,7 +71,7 @@ public partial class BusinessTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             service.UpdateWorkAsync(UserRole.Manager, start, edit));
         var paused = await service.UpdateWorkAsync(Writer, start, edit);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdateWorkAsync(Writer, start, edit));
+        await Assert.ThrowsAsync<WorkVersionConflict>(() => service.UpdateWorkAsync(Writer, start, edit));
         Assert.Equal(0m, Assert.Single(await service.BuildAsync(UserRole.Economist, [number])).TotalHours);
         await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateWorkAsync(Writer, paused,
             new(paused with { State = WorkState.Completed })));
@@ -88,10 +88,49 @@ public partial class BusinessTests
         await service.CreateAsync(UserRole.Manager, OrderData);
         await service.AddAsync(Writer, Row);
         var active = await service.CreateWorkAsync(Writer, new(Row with { State = WorkState.InProgress }));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<DuplicateWork>(() =>
             service.UpdateWorkAsync(Writer, active, new(Row with { Id = active.Id })));
+        await service.UpdateWorkAsync(Writer, active, new(active with { State = WorkState.Cancelled }));
         await service.CompleteAsync(UserRole.Manager, number);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.UpdateWorkAsync(Writer, active, new(active with { Hours = 3m })));
+    }
+
+    [Theory]
+    [InlineData(WorkState.InProgress, WorkState.Completed)]
+    [InlineData(WorkState.Paused, WorkState.Cancelled)]
+    public async Task CloseRequiresFinalState(WorkState initial, WorkState final)
+    {
+        await service.CreateAsync(UserRole.Manager, OrderData);
+        var work = await service.CreateWorkAsync(Writer, new(Row with { State = initial, Finished = null }));
+        await Assert.ThrowsAsync<ActiveWorksPreventClosure>(() => service.CompleteAsync(UserRole.Manager, number));
+        await service.UpdateWorkAsync(Writer, work, new(work with { State = final, Finished = Day }));
+        await service.CompleteAsync(UserRole.Manager, number);
+        Assert.True(Assert.Single(await service.BuildAsync(UserRole.Economist, [number])).Order.IsCompleted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AmbiguousTypeRollsBackUntilChosen(bool edit)
+    {
+        await service.CreateAsync(UserRole.Manager, OrderData);
+        await using var db = ProductionContext.FromEnvironment();
+        db.AddRange(new WorkType(0, "Type " + number), new WorkType(0, "type  " + number));
+        await db.SaveChangesAsync();
+        var original = Row with { State = WorkState.InProgress };
+        if (edit) original = await service.CreateWorkAsync(Writer, new(original));
+        Task<Work> Save(WorkInput input) => edit ? service.UpdateWorkAsync(Writer, original, input)
+            : service.CreateWorkAsync(Writer, input);
+        var input = new WorkInput(original with { EmployeeId = 0, WorkTypeId = 0 }, number, "TYPE " + number, Dept);
+        var choice = await Assert.ThrowsAsync<WorkTypeChoiceRequired>(() => Save(input));
+        Assert.Equal(2, choice.Candidates.Count);
+        Assert.False(await db.Set<Employee>().AnyAsync(e => e.FullName == number));
+        var before = await service.JournalAsync(Writer, number);
+        if (edit) Assert.Equal(original, Assert.Single(before).Work);
+        else Assert.Empty(before);
+        var id = choice.Candidates[1].Id;
+        await Save(input with { Value = input.Value with { WorkTypeId = id }, TypeName = null });
+        Assert.Equal(id, Assert.Single(await service.JournalAsync(Writer, number)).Work.WorkTypeId);
     }
 }

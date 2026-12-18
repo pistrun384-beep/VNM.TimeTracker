@@ -59,9 +59,18 @@ public sealed class PostgresServices : IOrderService, IWorkService, IWorkEditor,
     {
         Access.Demand(role, Operation.Close);
         await using var db = Open();
-        var count = await db.Set<Order>().Where(o => o.Number == number && !o.IsCompleted)
-            .ExecuteUpdateAsync(s => s.SetProperty(o => o.IsCompleted, true));
-        if (count == 0) throw new InvalidOperationException("Заказ не найден или уже закрыт.");
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+        var orders = await db.Set<Order>().FromSqlInterpolated(
+            $"""SELECT * FROM "Order" WHERE "Number" = {number} FOR UPDATE""").ToListAsync();
+        if (orders.SingleOrDefault() is not { IsCompleted: false } order)
+            throw new InvalidOperationException("Заказ не найден или уже закрыт.");
+        // Read after acquiring the lock so we see writes committed while waiting.
+        if (await db.Set<Work>().AnyAsync(w => w.OrderNumber == number &&
+            (w.State == WorkState.InProgress || w.State == WorkState.Paused)))
+            throw new ActiveWorksPreventClosure();
+        db.Entry(order).Property(o => o.IsCompleted).CurrentValue = true;
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 
     public async Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role)
@@ -101,7 +110,7 @@ public sealed class PostgresServices : IOrderService, IWorkService, IWorkEditor,
         {
             current = await db.Set<Work>().SingleOrDefaultAsync(w => w.Id == work.Id && w.OrderNumber == work.OrderNumber);
             if (current != original)
-                throw new InvalidOperationException("Работа изменилась или удалена. Обновите журнал.");
+                throw new WorkVersionConflict();
             if (original.State is WorkState.Completed or WorkState.Cancelled)
                 throw new InvalidOperationException("Завершённую или отменённую работу нельзя изменить.");
         }
@@ -119,7 +128,7 @@ public sealed class PostgresServices : IOrderService, IWorkService, IWorkEditor,
             w.WorkTypeId == work.WorkTypeId && w.Hours == work.Hours && w.State == work.State &&
             w.Started == work.Started && w.Finished == work.Finished).Select(w => w.Name).ToListAsync();
         if (candidates.Any(name => WorkDirectories.Same(name, work.Name)))
-            throw new InvalidOperationException("Такая работа уже есть в заказе.");
+            throw new DuplicateWork();
 
         if (current is null) db.Add(work);
         else db.Entry(current).CurrentValues.SetValues(work);

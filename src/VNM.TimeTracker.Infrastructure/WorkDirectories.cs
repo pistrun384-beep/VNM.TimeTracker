@@ -53,7 +53,7 @@ internal static class WorkDirectories
             var types = await db.Set<WorkType>().AsNoTracking().ToListAsync();
             var matches = types.Where(t => Same(t.Name, type)).ToArray();
             if (matches.Length > 1)
-                throw new ArgumentException("Совпадают несколько типов работ. Выберите по ID.");
+                throw new WorkTypeChoiceRequired(matches);
             var selected = matches.SingleOrDefault();
             if (selected is null)
             {

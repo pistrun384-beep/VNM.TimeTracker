@@ -1,3 +1,4 @@
+using VNM.TimeTracker.Application;
 using Microsoft.EntityFrameworkCore;
 using VNM.TimeTracker.Domain;
 using VNM.TimeTracker.Infrastructure;
@@ -59,15 +60,18 @@ public partial class BusinessTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task WorkAndClosureRespectLockOrder(bool closeFirst)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task WorkAndClosureRespectLockOrder(bool closeFirst, bool active)
     {
         await service.CreateAsync(UserRole.Manager, OrderData);
         await using var db = ProductionContext.FromEnvironment();
         await using var tx = await db.Database.BeginTransactionAsync();
         await LockOrder(db);
-        Task<Exception?> Add() => Record.ExceptionAsync(() => service.AddAsync(UserRole.Engineer, Row));
+        var entry = active ? Row with { State = WorkState.InProgress, Finished = null } : Row;
+        Task<Exception?> Add() => Record.ExceptionAsync(() => service.AddAsync(UserRole.Engineer, entry));
         Task<Exception?> Close() => Record.ExceptionAsync(() => service.CompleteAsync(UserRole.Manager, number));
         var first = closeFirst ? Close() : Add();
         await WaitForQueue(db, 1, first);
@@ -79,11 +83,13 @@ public partial class BusinessTests
         if (closeFirst)
             Assert.Equal("Заказ закрыт или отсутствует.",
                 Assert.IsType<InvalidOperationException>(results[1]).Message);
+        else if (active)
+            Assert.IsType<ActiveWorksPreventClosure>(results[1]);
         else
             Assert.Null(results[1]);
         var report = Assert.Single(await service.BuildAsync(UserRole.Economist, [number]));
-        Assert.True(report.Order.IsCompleted);
-        Assert.Equal(closeFirst ? 0m : Row.Hours, report.TotalHours);
+        Assert.Equal(closeFirst || !active, report.Order.IsCompleted);
+        Assert.Equal(closeFirst || active ? 0m : Row.Hours, report.TotalHours);
         Assert.Equal(closeFirst ? 0 : 1, (await service.JournalAsync(UserRole.Manager, number)).Count);
     }
 

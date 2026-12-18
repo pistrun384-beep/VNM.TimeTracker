@@ -18,3 +18,13 @@ public sealed class EmployeeChoiceRequired(IReadOnlyList<Employee> candidates)
 {
     public IReadOnlyList<Employee> Candidates { get; } = candidates;
 }
+
+public sealed class WorkTypeChoiceRequired(IReadOnlyList<WorkType> candidates)
+    : InvalidOperationException("Найдено несколько типов работы. Выберите по ID.")
+{
+    public IReadOnlyList<WorkType> Candidates { get; } = candidates;
+}
+
+public sealed class WorkVersionConflict() : InvalidOperationException("Работа изменилась или удалена. Обновите журнал.") { }
+public sealed class DuplicateWork() : InvalidOperationException("Такая работа уже есть в заказе.") { }
+public sealed class ActiveWorksPreventClosure() : InvalidOperationException("Сначала завершите или отмените все работы заказа.") { }
