@@ -603,7 +603,7 @@ internal static class Program
         service.FailRead = false;
         service.FailReport = true;
         await Refresh();
-        Require(!s.CanExport && vm.Message.Contains("сформировать") &&
+        Require(!s.CanExport && vm.Dashboard.CompletedCount == 4 && vm.Message.Contains("сформировать") &&
             !vm.Message.Contains("private detail"), "Report error");
         service.FailReport = false;
         await Refresh();
@@ -618,6 +618,45 @@ internal static class Program
         await Refresh();
         Require(vm.Ready && s.Choices.Length == 2 && !s.CanExport && !vm.Rows.Any() &&
             s.SelectedCount == 0 && s.Snapshot().Length == 0, "Restore empty selection");
+
+        // A second client saves another completed work and closes T-2 after the order list was read.
+        var second = data.Single(r => r.Order.Number == "T-2");
+        var extra = second.Rows.Single();
+        extra = extra with { Work = extra.Work with { Id = 9001, Hours = 1m, Name = "Сверка" } };
+        var changed = second with
+        {
+            Order = second.Order with { IsCompleted = true },
+            Rows = [.. second.Rows, extra],
+            TotalHours = second.TotalHours + 1m
+        };
+        service.PendingReport = Task.FromResult<IReadOnlyList<OrderReport>>(
+            data.Select(r => r.Order.Number == "T-2" ? changed : r).ToArray());
+        await Refresh();
+        s.SelectAllCommand.Execute(null);
+        Require(vm.Ready && vm.Items.Single(o => o.Number == "T-2").IsCompleted &&
+            vm.Dashboard.CompletedCount == 5 && vm.Overall == "91,5 ч" && s.TotalHours == 91.5m,
+            "Economist overview and report share one snapshot");
+        s.SelectOnly("1");
+        Require(s.TotalHours == 88m && vm.Overall == "91,5 ч", "Selection does not filter overview");
+        CheckExportLimits(second);
+    }
+
+    private static void CheckExportLimits(OrderReport sample)
+    {
+        // Share row references and stop at file creation instead of writing a million records.
+        var block = sample with { Rows = Enumerable.Repeat(sample.Rows.Single(), 1024).ToArray() };
+        var large = Enumerable.Repeat(block, 1024).ToArray();
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        foreach (var ext in new[] { ".xlsx", ".json", ".xml" })
+        {
+            try
+            {
+                ReportWorkbook.Save(UserRole.Economist, Path.Combine(missing, "report" + ext), large, "", true);
+                throw new Exception("Unexpected file creation");
+            }
+            catch (InvalidDataException ex) when (ext == ".xlsx" && ex.Message.Contains("Excel")) { }
+            catch (DirectoryNotFoundException) when (ext != ".xlsx") { }
+        }
     }
 
     private static async Task CheckNavigation(MainWindow window, OrderReport[] data)
@@ -698,8 +737,17 @@ internal static class Program
         var day = new DateTime(2026, 12, 12);
         await Refresh();
         Select("T-2");
+        Require(!vm.HasUnsavedInput, "Untouched editor is clean");
         vm.Executor = vm.Engineers.Last();
+        Require(vm.HasUnsavedInput, "Employee-only draft");
+        vm.Executor = null;
+        Require(!vm.HasUnsavedInput, "Restoring the initial selection clears the warning");
         vm.SelectedType = vm.Types.Last();
+        Select("1");
+        Require(vm.HasUnsavedInput, "Type-only draft on another order");
+        Select("T-2");
+        Require(vm.SelectedType?.Id == 2 && vm.HasUnsavedInput, "Restore type-only draft");
+        vm.Executor = vm.Engineers.Last();
         vm.TaskName = "Сверка";
         vm.Hours = "3,75";
         vm.StateIndex = (int)WorkState.Paused;
