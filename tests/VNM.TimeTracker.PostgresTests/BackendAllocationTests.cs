@@ -48,26 +48,39 @@ public sealed class BackendAllocationTests(ITestOutputHelper output)
             Id = i + 1, Hours = i / 100m, OrderNumber = i % 3 == 0 ? "01" : "1",
             State = (WorkState)(i % 4)
         }).ToArray();
-        decimal Totals(Func<IEnumerable<Work>, string, decimal> sum)
+        decimal Totals(IEnumerable<Work> source, Func<IEnumerable<Work>, string, decimal> sum)
         {
             decimal total = 0;
-            for (int i = 0; i < count; i++) total += sum(rows, i % 2 == 0 ? "1" : "01");
+            for (int i = 0; i < count; i++) total += sum(source, i % 2 == 0 ? "1" : "01");
             return total;
         }
-        Compare("Total", () => Totals((works, number) => works
-            .Where(w => w.OrderNumber == number && w.State == WorkState.Completed).Sum(w => w.Hours)),
-            () => Totals(Report.Total));
+        static decimal OriginalTotal(IEnumerable<Work> works, string number) => works
+            .Where(w => w.OrderNumber == number && w.State == WorkState.Completed).Sum(w => w.Hours);
+        Compare("Total-array", () => Totals(rows, OriginalTotal), () => Totals(rows, Report.Total));
+        var journal = rows.Select(w => new ReportRow(w, "Иванов", "КБ", "КД")).ToArray();
+        var projected = journal.Select(r => r.Work);
+        Compare("Total-journal", () => Totals(projected, OriginalTotal), () => Totals(projected, Report.Total));
     }
 
     private void Compare<T>(string name, Func<T> previous, Func<T> current)
     {
-        Assert.Equal(previous(), current());
-        var before = Measure(previous);
-        var after = Measure(current);
-        Assert.Equal(before.Result, after.Result);
-        output.WriteLine($"PERF {name} 10000 calls: {before.Bytes} -> {after.Bytes} bytes, " +
-            $"{before.Ms:F2} -> {after.Ms:F2} ms");
-        Assert.True(after.Bytes < before.Bytes);
+        for (int i = 0; i < 3; i++) Assert.Equal(previous(), current());
+        const int rounds = 7;
+        var before = new (T Result, long Bytes, double Ms)[rounds];
+        var after = new (T Result, long Bytes, double Ms)[rounds];
+        for (int i = 0; i < rounds; i++)
+        {
+            if (i % 2 == 0) (before[i], after[i]) = (Measure(previous), Measure(current));
+            else (after[i], before[i]) = (Measure(current), Measure(previous));
+            Assert.Equal(before[i].Result, after[i].Result);
+        }
+        long oldBytes = before.Select(x => x.Bytes).Order().ElementAt(rounds / 2);
+        long newBytes = after.Select(x => x.Bytes).Order().ElementAt(rounds / 2);
+        double oldMs = before.Select(x => x.Ms).Order().ElementAt(rounds / 2);
+        double newMs = after.Select(x => x.Ms).Order().ElementAt(rounds / 2);
+        output.WriteLine($"PERF {name} 10000 calls (median): {oldBytes} -> {newBytes} bytes, " +
+            $"{oldMs:F2} -> {newMs:F2} ms");
+        Assert.True(newBytes < oldBytes);
     }
 
     private static (T Result, long Bytes, double Ms) Measure<T>(Func<T> run)
