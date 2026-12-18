@@ -1,6 +1,7 @@
 [CmdletBinding(DefaultParameterSetName='Status')]
 param(
     [Parameter(ParameterSetName='Status')][switch]$Status,
+    [Parameter(ParameterSetName='Verify',Mandatory)][string]$VerifyBackup,
     [Parameter(ParameterSetName='Backup',Mandatory)][switch]$Backup,
     [Parameter(ParameterSetName='Clear',Mandatory)][switch]$ClearTestData,
     [Parameter(ParameterSetName='Clear',Mandatory)][ValidatePattern('(?-i)^TEST-[A-Za-z0-9_-]+\z')][string]$Number,
@@ -13,15 +14,40 @@ function Invoke-VnmSql([string]$sql) {
     $sql | & "$Bin\psql.exe" @server -X -v ON_ERROR_STOP=1 -At -d vnm_timetracker
     if ($LASTEXITCODE) { throw 'PostgreSQL command failed' }
 }
+function Test-VnmBackup([string]$Path) {
+    $expected=(Get-Content -LiteralPath "$Path.sha256" -Raw).Trim()
+    if ($expected -notmatch '^[0-9a-f]{64}$' -or
+        (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $expected) {
+        throw 'Backup checksum mismatch'
+    }
+    & "$Bin\pg_restore.exe" --exit-on-error -f NUL $Path
+    if ($LASTEXITCODE) { throw 'Unreadable backup' }
+    Write-Host "SHA256: $expected"
+}
+if ($PSCmdlet.ParameterSetName -eq 'Verify') {
+    Test-VnmBackup (Resolve-Path -LiteralPath $VerifyBackup).Path
+    return
+}
 function Save-VnmBackup {
     $folder=Join-Path $env:LOCALAPPDATA 'VNM.Backups'
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
     $file=Join-Path $folder ("vnm-"+[guid]::NewGuid().ToString('N')+".dump")
-    & "$Bin\pg_dump.exe" @server -Fc -f $file vnm_timetracker
-    if ($LASTEXITCODE) { throw 'Backup failed' }
-    & "$Bin\pg_restore.exe" -l $file | Out-Null
-    if ($LASTEXITCODE) { throw 'Invalid backup' }
-    Write-Host "Backup: $file"
+    $temp="$file.partial"
+    try {
+        & "$Bin\pg_dump.exe" @server -Fc -f $temp vnm_timetracker
+        if ($LASTEXITCODE) { throw 'Backup failed' }
+        $hash=(Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash
+        Set-Content -LiteralPath "$temp.sha256" -Value $hash -Encoding ascii
+        Test-VnmBackup $temp
+        [IO.File]::Move("$temp.sha256","$file.sha256")
+        [IO.File]::Move($temp,$file)
+        Write-Host "Backup: $file"
+    } finally {
+        Remove-Item -LiteralPath $temp,"$temp.sha256" -Force -ErrorAction SilentlyContinue
+        if (!(Test-Path -LiteralPath $file)) {
+            Remove-Item -LiteralPath "$file.sha256" -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 if ($Backup) { Save-VnmBackup; return }
 if (!$ClearTestData) {
