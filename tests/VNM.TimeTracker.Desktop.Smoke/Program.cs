@@ -219,6 +219,12 @@ internal static class Program
         await vm.CreateCommand.ExecuteAsync(null);
         await Layout(window);
         Require(ring.IsVisible && ring.StrokeDashOffset < ring.StrokeDashArray[0] / 4 && vm.Message == "Этот номер уже занят." && Stable(), "Duplicate overlay");
+        var label = (TextBlock)window.FindName("NoticeText");
+        var center = label.TranslatePoint(new Point(label.ActualWidth / 2, label.ActualHeight / 2), notice);
+        var rightEdge = ((Grid)ring.Parent).TranslatePoint(new Point(ring.ActualWidth, ring.ActualHeight / 2), notice);
+        Require(label.TextAlignment == TextAlignment.Center && Math.Abs(center.X - notice.ActualWidth / 2) <= 1 &&
+            Math.Abs(center.Y - rightEdge.Y) <= 1 && rightEdge.X < center.X - label.ActualWidth / 2,
+            "Notice text centered with ring to the left");
         vm.DismissCommand.Execute(null);
         await Layout(window);
         Require(!notice.IsVisible && !ring.IsVisible && Stable(), "Dismiss overlay without moving form");

@@ -581,7 +581,7 @@
       </DockPanel>
     </Grid>
     <Border HorizontalAlignment="Right" Margin="16,10"
-            MaxWidth="440" Padding="14,7,7,7" CornerRadius="8" BorderThickness="1" x:Name="Notice" IsVisibleChanged="Reveal"
+            MaxWidth="440" Padding="7" CornerRadius="8" BorderThickness="1" x:Name="Notice" IsVisibleChanged="Reveal"
             AutomationProperties.LiveSetting="Polite">
         <Border.Style>
             <Style TargetType="Border">
@@ -603,27 +603,31 @@
                 </Style.Triggers>
             </Style>
         </Border.Style>
-        <DockPanel>
-            <Button DockPanel.Dock="Right" Height="28" Width="28" Margin="12,0,0,0" Padding="0" Command="{Binding DismissCommand}"
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="28"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="28"/>
+            </Grid.ColumnDefinitions>
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
+                  ToolTip="До закрытия уведомления">
+                <Ellipse Stroke="{Binding BorderBrush, ElementName=Notice}" StrokeThickness="2" Opacity="0.22"/>
+                <Ellipse x:Name="NoticeRing" Width="16" Height="16" Stroke="{Binding BorderBrush, ElementName=Notice}"
+                         StrokeThickness="2" RenderTransformOrigin="0.5,0.5"
+                         AutomationProperties.Name="До закрытия уведомления">
+                    <Ellipse.RenderTransform>
+                        <RotateTransform Angle="-90"/>
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+            </Grid>
+            <TextBlock x:Name="NoticeText" Grid.Column="1" Margin="6,0" VerticalAlignment="Center"
+                       Text="{Binding Message}" TextAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            <Button Grid.Column="2" Height="28" Width="28" Padding="0" Command="{Binding DismissCommand}"
                     ToolTip="Скрыть уведомление" AutomationProperties.Name="Скрыть уведомление" Background="Transparent"
                     Foreground="{DynamicResource Ink}">
                 <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE711;"/>
             </Button>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                <Grid HorizontalAlignment="Left" Margin="0,5,0,1"
-                      ToolTip="До закрытия уведомления">
-                    <Ellipse Stroke="{Binding BorderBrush, ElementName=Notice}" StrokeThickness="2" Opacity="0.22"/>
-                    <Ellipse x:Name="NoticeRing" Width="16" Height="16" Stroke="{Binding BorderBrush, ElementName=Notice}"
-                             StrokeThickness="2" RenderTransformOrigin="0.5,0.5"
-                             AutomationProperties.Name="До закрытия уведомления">
-                        <Ellipse.RenderTransform>
-                            <RotateTransform Angle="-90"/>
-                        </Ellipse.RenderTransform>
-                    </Ellipse>
-                </Grid>
-            </StackPanel>
-        </DockPanel>
+        </Grid>
     </Border>
     </Grid>
  </DockPanel>
