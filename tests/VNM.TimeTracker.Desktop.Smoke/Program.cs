@@ -51,6 +51,7 @@ internal static class Program
                 await vm.CreateCommand.ExecuteAsync(null);
                 Require(vm.Selected?.Number == "T-2", "New order selection");
                 vm.RoleIndex = 1;
+                await vm.RoleChange;
                 await Layout(window);
                 Require(Text(window).Contains("Исполнитель"), "Engineer page");
                 vm.Executor = vm.Engineers.Last();
@@ -71,11 +72,24 @@ internal static class Program
                 Require(vm.TaskName == "Проверка чертежей" && vm.Hours == "2,5" &&
                     vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
                     vm.Started == new DateTime(2026, 12, 12), "Restore draft from overview");
+                vm.RoleIndex = 0;
+                await vm.RoleChange;
+                await Layout(window);
+                Require(vm.Manager && vm.TaskName == "" && vm.Hours == "" && vm.Executor == null &&
+                    vm.SelectedType == null && vm.HasUnsavedInput, "Hide engineer draft from manager");
+                vm.RoleIndex = 1;
+                await vm.RoleChange;
+                await Layout(window);
+                Require(vm.Selected?.Number == "T-2" && vm.TaskName == "Проверка чертежей" &&
+                    vm.Hours == "2,5" && vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
+                    vm.Started == new DateTime(2026, 12, 12) && vm.Finished == vm.Started && vm.CanAdd,
+                    "Restore complete engineer draft after switching roles");
                 await vm.AddCommand.ExecuteAsync(null);
                 await Layout(window);
                 Require(!vm.HasUnsavedInput, "Clear saved draft");
                 Require(vm.SuccessNotice && Text(window).Contains("Работа добавлена."), "Save notification");
                 vm.RoleIndex = 2;
+                await vm.RoleChange;
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
                 await CheckDates(window, app);
@@ -572,6 +586,7 @@ internal static class Program
             vm.RoleIndex = 1;
             if (vm.CanExport(token)) commit();
         });
+        await vm.RoleChange;
         Require(original.SequenceEqual(File.ReadAllBytes(path)) && vm.TaskName == "Черновик" &&
             vm.Summary.TotalHours == 0 && !vm.Summary.CanExport, "Revoke export and restore draft");
         var absent = path + ".denied.xlsx";
@@ -723,12 +738,14 @@ internal static class Program
             "Journal failure blocks editing");
         await vm.AddCommand.ExecuteAsync(null);
         vm.RoleIndex = 0;
+        await vm.RoleChange;
         vm.ConfirmCommand.Execute(null);
         Require(!vm.Confirming && service.Writes == 0, "No writes on unreadable journal");
         service.FailJournal = false;
         await Refresh();
         Require(vm.Selected?.Number == "T-2" && vm.Editable && vm.Total == "2,5 ч", "Restore manager selection");
         vm.RoleIndex = 1;
+        await vm.RoleChange;
         Select("1");
         Require(vm.TaskName == "Другой черновик" && vm.Hours == "", "Independent drafts");
         vm.TaskName = "";
