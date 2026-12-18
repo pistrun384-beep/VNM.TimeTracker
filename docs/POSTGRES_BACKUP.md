@@ -8,7 +8,16 @@ postgres с интерактивным вводом пароля. Для коп�
 восстановления — право создавать объекты в ней. Не используйте роль приложения
 для администрирования. Не передавайте пароль в командной строке.
 
-## Создание
+## Обычная копия через database.ps1
+
+```powershell
+.\database.ps1 -Backup
+.\database.ps1 -VerifyBackup "C:\путь\к\vnm-имя.dump"
+```
+
+Подставьте путь из вывода первой команды. Рядом с архивом сохраняется файл .dump.sha256. Переносите оба файла вместе и отдельно храните доверенную сумму. Проверка сверяет SHA-256 и читает архив через pg_restore без подключения к БД. Она не доказывает подлинность пары файлов и не заменяет пробное восстановление. Для старых копий и архивов очистки TEST- без контрольной суммы используйте проверку в новой базе ниже.
+
+## Создание вручную
 
 Храните дамп вне Git, в защищённом каталоге с доступом только для владельца.
 Он содержит персональные данные. Для защиты от потери диска дополнительно
@@ -22,7 +31,7 @@ New-Item -ItemType Directory -Force -Path $folder | Out-Null
 $dump = Join-Path $folder ("vnm-" + [guid]::NewGuid().ToString('N') + ".dump")
 & "$bin\pg_dump.exe" @server -Fc -f $dump vnm_timetracker
 if ($LASTEXITCODE) { throw 'Backup failed' }
-& "$bin\pg_restore.exe" -l $dump | Out-Null
+& "$bin\pg_restore.exe" --exit-on-error -f NUL $dump
 if ($LASTEXITCODE) { throw 'Invalid archive' }
 Get-FileHash $dump
 ```

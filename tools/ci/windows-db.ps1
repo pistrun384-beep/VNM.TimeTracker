@@ -43,6 +43,22 @@ try {
         }
         ./database.ps1 -Status -Port 55432 -Bin $bin
         ./database.ps1 -Backup -Port 55432 -Bin $bin
+        $saved=@(Get-ChildItem "$env:LOCALAPPDATA/VNM.Backups/*.dump")
+        if ($saved.Count -ne 1) { throw 'Expected a single manual backup' }
+        $path=$saved[0].FullName
+        ./database.ps1 -VerifyBackup $path -Bin $bin
+        $bad=Join-Path $cluster 'broken.dump'
+        Copy-Item -LiteralPath "$path.sha256" -Destination "$bad.sha256"
+        [IO.File]::WriteAllText($bad,'corrupt')
+        try {
+            ./database.ps1 -VerifyBackup $bad -Bin $bin
+            throw 'Checksum mismatch accepted'
+        } catch { if ($_.Exception.Message -ne 'Backup checksum mismatch') { throw } }
+        Set-Content -LiteralPath "$bad.sha256" -Value (Get-FileHash $bad).Hash -Encoding ascii
+        try {
+            ./database.ps1 -VerifyBackup $bad -Bin $bin
+            throw 'Invalid archive accepted'
+        } catch { if ($_.Exception.Message -ne 'Unreadable backup') { throw } }
         Invoke-Checked psql ($db + 'INSERT INTO "Order" ("Number","Designation","Name","IsCompleted") VALUES (''TEST-ci'',''CI'',''Sample'',false)')
         Invoke-Checked psql ($db + 'INSERT INTO "Work" ("Name","WorkTypeId","Hours","OrderNumber","EmployeeId","State","Started","Finished") VALUES (''Sample'',1,2,''TEST-ci'',1,2,current_date,current_date)')
         # Change only a text field between preview and confirmation.
