@@ -14,7 +14,7 @@ internal static class EditorScenario
     private static int Id(object row) => (int)row.GetType().GetProperty("WorkId")!.GetValue(row)!;
 
     // Run the same UI commands against the demo and the disposable PostgreSQL instance.
-    public static async Task Write(MainViewModel vm)
+    public static async Task Write(MainViewModel vm, Func<int, Task>? openRow = null)
     {
         async Task Switch(UserRole role)
         {
@@ -62,7 +62,8 @@ internal static class EditorScenario
         await Close(false);
         await Switch(UserRole.Engineer);
         vm.TaskName = "Черновик";
-        vm.EditWorkCommand.Execute(first);
+        if (openRow == null) vm.EditWorkCommand.Execute(first);
+        else await openRow(first);
         Check(vm.Editing && vm.TaskName == "Проверка", "load active");
         vm.Hours = "2,5";
         await Switch(UserRole.Manager);

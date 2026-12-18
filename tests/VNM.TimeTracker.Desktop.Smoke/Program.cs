@@ -54,9 +54,25 @@ internal static class Program
                 await vm.RoleChange;
                 await Layout(window);
                 Require(Text(window).Contains("Исполнитель"), "Engineer page");
-                vm.Executor = vm.Engineers.Last();
+                var employeeEntry = (TextBox)window.FindName("EmployeeEntry");
+                var typeEntry = (TextBox)window.FindName("TypeEntry");
+                var employeeList = (ComboBox)window.FindName("EmployeeList");
+                var typeList = (ComboBox)window.FindName("TypeList");
+                employeeList.SelectedItem = vm.Engineers.Last();
                 Require(!vm.CanAdd && !Text(window).Contains("Выберите тип работы."), "No type reminder");
-                vm.SelectedType = vm.Types.Last();
+                typeList.SelectedItem = vm.Types.Last();
+                await Layout(window);
+                Require(employeeEntry.Text == vm.Engineers.Last().FullName &&
+                    typeEntry.Text == vm.Types.Last().Name, "Directory selection populates text");
+                employeeEntry.Text = "Другой инженер";
+                typeEntry.Text = "Новая операция";
+                await Layout(window);
+                Require(vm.Executor == null && vm.SelectedType == null &&
+                    employeeList.SelectedIndex == -1 && typeList.SelectedIndex == -1 &&
+                    vm.EmployeeText == employeeEntry.Text && vm.TypeText == typeEntry.Text,
+                    "Typing clears stale selection in both lists");
+                employeeList.SelectedItem = vm.Engineers.Last();
+                typeList.SelectedItem = vm.Types.Last();
                 Require(!vm.CanAdd, "Incomplete work cannot be submitted");
                 const string draftName = "Проверка чертежей";
                 vm.TaskName = draftName;
@@ -140,7 +156,20 @@ internal static class Program
                 vm.Designation = "КД";
                 await vm.CreateCommand.ExecuteAsync(null);
                 Require(vm.Selected?.Number == "T-EDITOR", "Editor order");
-                await EditorScenario.Write(vm);
+                await EditorScenario.Write(vm, async id =>
+                {
+                    var journal = (DataGrid)window.FindName("Journal");
+                    await Layout(window);
+                    journal.ScrollIntoView(journal.Items[0]);
+                    await Layout(window);
+                    var button = Descendants<Button>(journal).Single(b => b.IsVisible &&
+                        b.Command == vm.EditWorkCommand && Equals(b.CommandParameter, id));
+                    Require(button.IsEnabled, "Edit action available on active row");
+                    button.Command.Execute(button.CommandParameter);
+                    await Layout(window);
+                    Require(taskEditor.Text == "Проверка" && Text(window).Contains("Сохранить"),
+                        "Active row populates visible editor");
+                });
                 vm.RoleIndex = 2;
                 await vm.RoleChange;
                 vm.Summary.SelectOnly("T-EDITOR");

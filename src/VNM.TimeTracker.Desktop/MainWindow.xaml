@@ -385,7 +385,7 @@
             </DockPanel>
            </StackPanel>
           </Border>
-          <Border Style="{StaticResource Card}" x:Name="EditorCard" Visibility="{Binding Engineer, Converter={StaticResource Visible}}" IsEnabled="{Binding Editable}">
+          <Border Style="{StaticResource Card}" x:Name="EditorCard" Visibility="{Binding Engineer, Converter={StaticResource Visible}}">
            <StackPanel>
             <DockPanel Margin="0,0,0,8" Visibility="{Binding Editing, Converter={StaticResource Visible}}">
              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Command="{Binding CancelEditCommand}" Content="Отменить правку"/>
@@ -394,7 +394,8 @@
               <Run Text=" · Для завершения или отмены измените состояние."/>
              </TextBlock>
             </DockPanel>
-            <TextBlock Text="{Binding DirectoryHint}" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,0,0,8"/>
+            <StackPanel IsEnabled="{Binding Editable}">
+            <TextBlock TextWrapping="Wrap" Text="{Binding DirectoryHint}" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,0,0,8"/>
             <UniformGrid Rows="1" Margin="0,0,0,10">
              <StackPanel Margin="0,0,10,0">
               <DockPanel>
@@ -403,7 +404,7 @@
                           Text="{Binding Executor.Id, StringFormat='ID {0}', TargetNullValue=''}" ToolTip="{Binding Executor.DepartmentName}"/>
               </DockPanel>
               <DockPanel>
-               <ComboBox DockPanel.Dock="Right" Width="40" Margin="4,0,0,0" ItemsSource="{Binding EmployeeOptions}"
+               <ComboBox DockPanel.Dock="Right" x:Name="EmployeeList" Width="40" Margin="4,0,0,0" ItemsSource="{Binding EmployeeOptions}"
                          SelectedItem="{Binding EmployeePick, Mode=TwoWay}" AutomationProperties.Name="Выбор исполнителя" ToolTip="Выбрать из справочника">
                 <ComboBox.ItemTemplate>
                  <DataTemplate>
@@ -411,7 +412,7 @@
                  </DataTemplate>
                 </ComboBox.ItemTemplate>
                </ComboBox>
-               <TextBox Text="{Binding EmployeeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Исполнитель"/>
+               <TextBox x:Name="EmployeeEntry" Text="{Binding EmployeeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Исполнитель"/>
               </DockPanel>
              </StackPanel>
              <StackPanel>
@@ -420,7 +421,7 @@
                <TextBlock Foreground="{DynamicResource Muted}" Margin="8,0,0,0" Text="{Binding SelectedType.Id, StringFormat='ID {0}', TargetNullValue=''}"/>
               </DockPanel>
               <DockPanel>
-               <ComboBox DockPanel.Dock="Right" Width="40" Margin="4,0,0,0" ItemsSource="{Binding TypeOptions}"
+               <ComboBox DockPanel.Dock="Right" x:Name="TypeList" Width="40" Margin="4,0,0,0" ItemsSource="{Binding TypeOptions}"
                          SelectedItem="{Binding TypePick, Mode=TwoWay}" AutomationProperties.Name="Выбор типа" ToolTip="Выбрать из справочника">
                 <ComboBox.ItemTemplate>
                  <DataTemplate>
@@ -428,7 +429,7 @@
                  </DataTemplate>
                 </ComboBox.ItemTemplate>
                </ComboBox>
-               <TextBox Text="{Binding TypeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Тип работы"/>
+               <TextBox x:Name="TypeEntry" Text="{Binding TypeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Тип работы"/>
               </DockPanel>
              </StackPanel>
             </UniformGrid>
@@ -448,6 +449,7 @@
               <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Окончание"/><DatePicker Width="164" Height="38" SelectedDate="{Binding Finished}" IsEnabled="{Binding NeedsEnd}"/></StackPanel>
              </StackPanel>
             </DockPanel>
+            </StackPanel>
            </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}">

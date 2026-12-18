@@ -94,6 +94,10 @@ internal static class Program
             await Create("3");
         }
 
+        vm.Selected = vm.Items.Single(o => o.Number == "2");
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(vm.Selected is { Number: "2", IsCompleted: true } && vm.Rows.Count() == 2 &&
+            vm.Total == "2,5 ч" && !vm.Editable, "closed journal after load");
         vm.RoleIndex = 2;
         await vm.RoleChange;
         var summary = vm.Summary;

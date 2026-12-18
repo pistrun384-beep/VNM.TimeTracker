@@ -61,7 +61,7 @@ public partial class MainViewModel : ObservableObject
     public string DirectoryHint => People != null ? "Выберите исполнителя по подразделению и ID."
         : Kinds != null ? "Выберите тип работы по ID."
         : string.IsNullOrWhiteSpace(EmployeeText) ? "Введите ФИО или выберите исполнителя из списка."
-        : "";
+        : "Введите данные или выберите их из списков. У каждого заказа свой черновик.";
 
     private bool Assigned => People == null && Kinds == null &&
         !string.IsNullOrWhiteSpace(EmployeeText) && !string.IsNullOrWhiteSpace(TypeText);
@@ -637,8 +637,8 @@ public partial class MainViewModel : ObservableObject
                 if (submitted.Creation != null) Restore(submitted.Creation);
                 else
                 {
-                    if (Executor == null) Executor = null;
-                    if (SelectedType == null) SelectedType = null;
+                    if (Executor == null) EmployeeText = "";
+                    if (SelectedType == null) TypeText = "";
                     ResetWork();
                 }
             }
