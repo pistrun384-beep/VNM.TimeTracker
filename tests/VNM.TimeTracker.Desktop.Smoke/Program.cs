@@ -911,6 +911,20 @@ internal static class Program
             snapshot.Single().Rows.Single().Work.Id == 2, "Widening dates keeps export immutable");
         selection.Choices.Single().IsIncluded = false;
         Require(selection.RowCount == 0 && !selection.CanExport && selection.TotalHours == 0, "Deselect recalculates");
+        var labels = rows.Select((r, i) => r with
+        {
+            EmployeeName = i == 0 ? "Группа" : "Иванов",
+            DepartmentName = i == 2 ? "Группа" : "КБ",
+            WorkTypeName = i == 4 || i == 5 ? "Группа" : "Проект"
+        }).ToArray();
+        selection.Load([data with { Rows = labels }]);
+        selection.SelectAllCommand.Execute(null);
+        selection.Query = "группа";
+        Require(selection.CompletedWorks.Select(r => r.Work.Id).SequenceEqual(new[] { 1, 3, 5, 6 }),
+            "Repeated labels and changes in employee, department and type");
+        selection.Query = "группа А";
+        Require(selection.Choices.Single().Completed.Count == 0, "Label result expires when query changes");
+
         var details = rows.Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber,
             r.Work.Name, r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray();
         var overview = new MainViewModel.DashboardSnapshot([data.Order], details);

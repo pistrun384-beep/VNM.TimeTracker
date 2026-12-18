@@ -89,11 +89,25 @@ public partial class ReportSelection : ObservableObject
         bool period = FromDate != null || ToDate != null;
         var from = DateOnly.FromDateTime(FromDate ?? DateTime.MinValue);
         var to = DateOnly.FromDateTime(ToDate ?? DateTime.MaxValue);
-        bool Contains(string text) => text.Contains(query, StringComparison.OrdinalIgnoreCase);
-        bool Matches(ReportRow row) =>
-            (!period || row.Work.Finished is { } date && date >= from && date <= to) &&
-            (query.Length == 0 || Contains(row.Work.Name) || Contains(row.EmployeeName)
-                || Contains(row.DepartmentName) || Contains(row.WorkTypeName));
+        bool Contains(string text) => text.Length == query.Length
+            ? text.Equals(query, StringComparison.OrdinalIgnoreCase)
+            : text.Length > query.Length && text.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+        // Adjacent works often share all three labels. Reuse just the last comparison for this query.
+        ReportRow? previous = null;
+        bool labelsMatch = false;
+        bool Matches(ReportRow row)
+        {
+            if (period && (row.Work.Finished is not { } date || date < from || date > to)) return false;
+            if (query.Length == 0 || Contains(row.Work.Name)) return true;
+            if (previous == null || previous.EmployeeName != row.EmployeeName ||
+                previous.DepartmentName != row.DepartmentName || previous.WorkTypeName != row.WorkTypeName)
+            {
+                previous = row;
+                labelsMatch = Contains(row.EmployeeName) || Contains(row.DepartmentName) || Contains(row.WorkTypeName);
+            }
+            return labelsMatch;
+        }
 
         Func<ReportRow, bool>? filter = period || query.Length > 0 ? Matches : null;
         foreach (var choice in Choices) choice.Filter(filter, narrow);
