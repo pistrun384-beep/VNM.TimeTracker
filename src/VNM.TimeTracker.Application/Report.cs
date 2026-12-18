@@ -15,9 +15,15 @@ public interface IWorkService
 
 public static class Report
 {
-    public static decimal Total(IEnumerable<Work> works, string number) =>
-        works.Where(w => w.OrderNumber == number && w.State == WorkState.Completed)
-             .Sum(w => w.Hours);
+    public static decimal Total(IEnumerable<Work> works, string number)
+    {
+        ArgumentNullException.ThrowIfNull(works);
+        decimal total = 0;
+        foreach (var work in works)
+            if (work.State == WorkState.Completed && work.OrderNumber == number)
+                total += work.Hours;
+        return total;
+    }
 
     public static Work[] Example()
     {

@@ -4,6 +4,7 @@
 <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
 </PropertyGroup>
 <ItemGroup>
+<InternalsVisibleTo Include="VNM.TimeTracker.PostgresTests" />
 <ProjectReference Include="../../src/VNM.TimeTracker.Application/VNM.TimeTracker.Application.csproj" />
 <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
 </ItemGroup>
