@@ -69,9 +69,17 @@ BEGIN
     END IF;
 END $guard$;
 \! @"%VNM_CLEAN_BIN%\pg_dump.exe" -h 127.0.0.1 -p {3} -U postgres -Fc -f "%VNM_CLEAN_FILE%" vnm_timetracker
-SELECT 1 / (:'SHELL_EXIT_CODE'::integer = 0)::integer;
+SELECT (:'SHELL_EXIT_CODE'::integer = 0) AS command_ok \gset
+\if :command_ok
+\else
+DO $fail$ BEGIN RAISE EXCEPTION 'pg_dump failed. No data deleted.'; END $fail$;
+\endif
 \! @"%VNM_CLEAN_BIN%\pg_restore.exe" -f NUL "%VNM_CLEAN_FILE%"
-SELECT 1 / (:'SHELL_EXIT_CODE'::integer = 0)::integer;
+SELECT (:'SHELL_EXIT_CODE'::integer = 0) AS command_ok \gset
+\if :command_ok
+\else
+DO $fail$ BEGIN RAISE EXCEPTION 'pg_restore failed. No data deleted.'; END $fail$;
+\endif
 DO $remove$
 BEGIN
     DELETE FROM public."Work" WHERE "OrderNumber"='{0}';
