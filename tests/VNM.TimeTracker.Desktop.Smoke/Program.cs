@@ -51,13 +51,15 @@ internal static class Program
                 await vm.CreateCommand.ExecuteAsync(null);
                 Require(vm.Selected?.Number == "T-2", "New order selection");
                 vm.RoleIndex = 1;
+                await vm.RoleChange;
                 await Layout(window);
                 Require(Text(window).Contains("Исполнитель"), "Engineer page");
                 vm.Executor = vm.Engineers.Last();
                 Require(!vm.CanAdd && !Text(window).Contains("Выберите тип работы."), "No type reminder");
                 vm.SelectedType = vm.Types.Last();
                 Require(!vm.CanAdd, "Incomplete work cannot be submitted");
-                vm.TaskName = "Проверка чертежей";
+                const string draftName = "Проверка чертежей";
+                vm.TaskName = draftName;
                 vm.Started = vm.Finished = new DateTime(2026, 12, 12);
                 vm.Hours = "2,5";
                 var list = (ListBox)window.FindName("OrderList");
@@ -68,14 +70,40 @@ internal static class Program
                 vm.NavigateCommand.Execute("overview");
                 vm.InspectCommand.Execute(vm.Items.Single(o => o.Number == "T-2"));
                 await Layout(window);
-                Require(vm.TaskName == "Проверка чертежей" && vm.Hours == "2,5" &&
+                Require(vm.TaskName == draftName && vm.Hours == "2,5" &&
                     vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
                     vm.Started == new DateTime(2026, 12, 12), "Restore draft from overview");
+                var taskEditor = Descendants<TextBox>(window).Single(box =>
+                    box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path?.Path == nameof(MainViewModel.TaskName));
+                Require(taskEditor.IsVisible && taskEditor.Text == draftName && Text(window).Contains(draftName),
+                    "Engineer draft is visible in the editor before switching roles");
+                foreach (var role in new[] { UserRole.Manager, UserRole.Economist })
+                {
+                    vm.RoleIndex = (int)role;
+                    await vm.RoleChange;
+                    await Layout(window);
+                    Require(vm.Role == role && vm.Ready && vm.TaskName == "" && vm.Hours == "" &&
+                        vm.Executor == null && vm.SelectedType == null && vm.HasUnsavedInput,
+                        $"Keep engineer draft private from {role}");
+                    Require(!taskEditor.IsVisible && !Text(window).Any(text => text.Contains(draftName)),
+                        $"No engineer draft in the visible {role} interface");
+
+                    vm.RoleIndex = (int)UserRole.Engineer;
+                    await vm.RoleChange;
+                    await Layout(window);
+                    Require(vm.Selected?.Number == "T-2" && vm.TaskName == draftName &&
+                        vm.Hours == "2,5" && vm.Executor == vm.Engineers.Last() && vm.SelectedType == vm.Types.Last() &&
+                        vm.Started == new DateTime(2026, 12, 12) && vm.Finished == vm.Started && vm.CanAdd,
+                        $"Restore complete engineer draft after {role}");
+                    Require(taskEditor.IsVisible && taskEditor.Text == draftName,
+                        $"Engineer sees the restored draft after {role}");
+                }
                 await vm.AddCommand.ExecuteAsync(null);
                 await Layout(window);
                 Require(!vm.HasUnsavedInput, "Clear saved draft");
                 Require(vm.SuccessNotice && Text(window).Contains("Работа добавлена."), "Save notification");
                 vm.RoleIndex = 2;
+                await vm.RoleChange;
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
                 await CheckDates(window, app);
@@ -409,24 +437,10 @@ internal static class Program
         {
             Require(ReportWorkbook.FileName(true).StartsWith("ДЕМО_") &&
                 !ReportWorkbook.FileName(false).StartsWith("ДЕМО_"), "Mode in filename");
-            foreach (var role in new[] { UserRole.Manager, UserRole.Engineer, (UserRole)99 })
-            {
-                void DeniedExport()
-                {
-                    try { ReportWorkbook.Save(role, path, summary.Snapshot(), summary.FilterLabel, true); }
-                    catch (UnauthorizedAccessException) { return; }
-                    throw new Exception("Export allowed for " + role);
-                }
-                DeniedExport();
-                Require(!File.Exists(path), "Denied export created a file");
-                File.WriteAllText(path, "original");
-                DeniedExport();
-                Require(File.ReadAllText(path) == "original", "Denied export replaced a file");
-                File.Delete(path);
-            }
             ReportWorkbook.Save(UserRole.Economist, path, summary.Snapshot(), summary.FilterLabel, true);
             CheckWorkbook(path, 2, 4, 90.5m, true, summary.FilterLabel);
-            await CheckRoleIsolation(summary.Snapshot(), path);
+            await CheckRoleIsolation(summary.Snapshot());
+            await CheckPendingWrites(summary.Snapshot());
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
             await CheckSearch(window, summary.Snapshot()[0]);
@@ -479,6 +493,7 @@ internal static class Program
         IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService, IRoleQueries
     {
         public Task<IReadOnlyList<OrderReport>>? PendingReport { get; set; }
+        public Task? PendingWrite { get; set; }
         public int ReportReads { get; private set; }
         public int JournalReads { get; private set; }
         public Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role) =>
@@ -521,11 +536,12 @@ internal static class Program
             ? throw new IOException("private detail")
             : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
                 .Rows.Select(r => r.Work).ToArray()));
-        public Task CreateAsync(UserRole role, Order order) => throw new NotSupportedException();
+        public Task CreateAsync(UserRole role, Order order) => PendingWrite ?? throw new NotSupportedException();
         public Task CompleteAsync(UserRole role, string number) => throw new NotSupportedException();
         public Task AddAsync(UserRole role, Work work)
         {
             Writes++;
+            if (PendingWrite != null) return PendingWrite;
             if (RejectAndClose)
             {
                 int i = Array.FindIndex(data, r => r.Order.Number == work.OrderNumber);
@@ -536,7 +552,59 @@ internal static class Program
         }
     }
 
-    private static async Task CheckRoleIsolation(OrderReport[] data, string path)
+    private static async Task CheckPendingWrites(OrderReport[] data)
+    {
+        var service = new TestServices(data);
+        var vm = new MainViewModel(service, service, service, service, service, service);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.Number = "T-3";
+        vm.Designation = "КД";
+        vm.Title = "Новый заказ";
+        var create = new TaskCompletionSource();
+        service.PendingWrite = create.Task;
+        var creating = vm.CreateCommand.ExecuteAsync(null);
+        Require(vm.Busy, "Pending manager write");
+        vm.RoleIndex = 1;
+        await vm.RoleChange;
+        vm.HighlightedOrder = vm.Items.Single(o => o.Number == "T-2");
+        vm.Executor = vm.Engineers.Last();
+        vm.SelectedType = vm.Types.Last();
+        vm.TaskName = "Сверка";
+        vm.Hours = "2";
+        create.SetResult();
+        await creating;
+        Require(vm.TaskName == "Сверка" && vm.CanAdd, "Manager response leaves engineer editor intact");
+
+        var add = new TaskCompletionSource();
+        service.PendingWrite = add.Task;
+        var adding = vm.AddCommand.ExecuteAsync(null);
+        Require(vm.Busy && service.Writes == 1, "Pending engineer write");
+        vm.RoleIndex = 0;
+        await vm.RoleChange;
+        Require(vm.Number == "" && vm.Title == "" && vm.Designation == "", "No saved manager draft");
+        vm.RoleIndex = 1;
+        await vm.RoleChange;
+        vm.TaskName = "Следующая работа";
+        add.SetResult();
+        await adding;
+        Require(vm.TaskName == "Следующая работа" && vm.Hours == "2" && vm.HasUnsavedInput,
+            "Late success does not erase the next draft");
+
+        var second = new TaskCompletionSource();
+        service.PendingWrite = second.Task;
+        var saving = vm.AddCommand.ExecuteAsync(null);
+        Require(vm.Busy && service.Writes == 2, "Second write started once");
+        vm.RoleIndex = 2;
+        await vm.RoleChange;
+        second.SetResult();
+        await saving;
+        Require(!vm.HasUnsavedInput && vm.Summary.CanExport, "Clear only the acknowledged cached draft");
+        vm.RoleIndex = 1;
+        await vm.RoleChange;
+        Require(vm.TaskName == "" && vm.Hours == "" && service.Writes == 2, "No replay on return");
+    }
+
+    private static async Task CheckRoleIsolation(OrderReport[] data)
     {
         var service = new TestServices(data);
         var vm = new MainViewModel(service, service, service, service, service, service);
@@ -547,6 +615,8 @@ internal static class Program
             new OverviewWork(i, o.Number, "Работа", null, i, "КД")).ToArray());
         Require(top.TopOrders.Select(o => o.Order.Number).SequenceEqual(new[] { "7", "6", "5", "4", "3" }),
             "Keep five largest orders");
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(vm.Message == Access.Denied && !vm.SuccessNotice && service.Writes == 0, "Manager cannot add work");
         vm.Title = "Новый заказ";
         var pending = new TaskCompletionSource<IReadOnlyList<OrderReport>>();
         service.PendingReport = pending.Task;
@@ -560,32 +630,75 @@ internal static class Program
         Require(vm.Engineer && vm.Ready && !vm.Summary.CanExport && vm.Summary.Choices.Length == 0 &&
             vm.Rows.Any(), "Ignore stale report");
         service.PendingReport = null;
+        await vm.CreateCommand.ExecuteAsync(null);
+        Require(vm.Message == Access.Denied, "Engineer cannot create orders");
+        vm.Message = "";
+        vm.ConfirmCommand.Execute(null);
+        Require(!vm.Confirming && vm.Message == Access.Denied, "Engineer cannot confirm closure");
+        vm.Message = "";
+        await vm.CloseCommand.ExecuteAsync(null);
+        Require(vm.Message == Access.Denied, "Engineer cannot close orders");
         vm.TaskName = "Черновик";
         vm.RoleIndex = 2;
         await vm.RoleChange;
         Require(vm.TaskName == "" && vm.Engineers.Length == 0 && vm.Summary.CanExport, "Private draft");
-        long token = vm.RoleVersion;
         var snapshot = vm.Summary.Snapshot();
-        var original = File.ReadAllBytes(path);
-        ReportWorkbook.Save(UserRole.Economist, path, snapshot, "", true, commit =>
+        foreach (var ext in new[] { ".xlsx", ".json", ".xml" })
         {
-            vm.RoleIndex = 1;
-            if (vm.CanExport(token)) commit();
-        });
-        Require(original.SequenceEqual(File.ReadAllBytes(path)) && vm.TaskName == "Черновик" &&
-            vm.Summary.TotalHours == 0 && !vm.Summary.CanExport, "Revoke export and restore draft");
-        var absent = path + ".denied.xlsx";
-        ReportWorkbook.Save(UserRole.Economist, absent, snapshot, "", true, commit =>
-        {
-            if (vm.CanExport(token)) commit();
-        });
-        Require(!File.Exists(absent), "Revoked export cannot create a new workbook");
+            var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}{ext}");
+            try
+            {
+                foreach (var role in new[] { UserRole.Manager, UserRole.Engineer, (UserRole)99 })
+                {
+                    void DeniedExport()
+                    {
+                        try { ReportWorkbook.Save(role, path, snapshot, "", true); }
+                        catch (UnauthorizedAccessException) { return; }
+                        throw new Exception($"Export allowed for {role} {ext}");
+                    }
+                    DeniedExport();
+                    Require(!File.Exists(path), $"Denied export created {ext}");
+                    File.WriteAllText(path, "original");
+                    DeniedExport();
+                    Require(File.ReadAllText(path) == "original", $"Denied export replaced {ext}");
+                    File.Delete(path);
+                }
+
+                long token = vm.RoleVersion;
+                Require(vm.CanExport(token), $"Economist can export {ext}");
+                File.WriteAllText(path, "original");
+                ReportWorkbook.Save(UserRole.Economist, path, snapshot, "", true, commit =>
+                {
+                    vm.RoleIndex = 1;
+                    if (vm.CanExport(token)) commit();
+                });
+                await vm.RoleChange;
+                Require(File.ReadAllText(path) == "original" && vm.TaskName == "Черновик" &&
+                    vm.Summary.TotalHours == 0 && !vm.Summary.CanExport, $"Revoke replacement of {ext}");
+                File.Delete(path);
+                vm.RoleIndex = 2;
+                await vm.RoleChange;
+                ReportWorkbook.Save(UserRole.Economist, path, snapshot, "", true, commit =>
+                {
+                    if (vm.CanExport(token)) commit();
+                });
+                Require(!File.Exists(path), $"Returning to economist cannot revive stale {ext} export");
+            }
+            finally { File.Delete(path); }
+        }
         vm.RoleIndex = 0;
         await vm.RoleChange;
         Require(vm.Title == "Новый заказ" && vm.TaskName == "", "Manager draft restored in its own role");
+        var late = new TaskCompletionSource<IReadOnlyList<OrderReport>>();
+        service.PendingReport = late.Task;
+        vm.RoleIndex = 2;
+        var previous = vm.RoleChange;
         vm.RoleIndex = -1;
-        Require(!vm.Ready && !vm.Rows.Any() && !vm.Items.Any() && !vm.Editable, "Unknown role denied");
-        Console.WriteLine("OK: isolated roles, stale report, drafts, revoked Excel replacement.");
+        Require(vm.RoleChange.IsCompleted && vm.Message == Access.Denied, "Invalid role cancels the wait");
+        late.SetResult(data);
+        await previous;
+        Require(vm.Message == Access.Denied && !vm.Summary.CanExport && !vm.Ready && !vm.Rows.Any() && !vm.Items.Any() && !vm.Editable, "Unknown role denied");
+        Console.WriteLine("OK: isolated roles, stale report, drafts, revoked XLSX, JSON and XML exports.");
     }
 
     private static async Task CheckRecovery(OrderReport[] data, string path)
@@ -723,12 +836,14 @@ internal static class Program
             "Journal failure blocks editing");
         await vm.AddCommand.ExecuteAsync(null);
         vm.RoleIndex = 0;
+        await vm.RoleChange;
         vm.ConfirmCommand.Execute(null);
         Require(!vm.Confirming && service.Writes == 0, "No writes on unreadable journal");
         service.FailJournal = false;
         await Refresh();
         Require(vm.Selected?.Number == "T-2" && vm.Editable && vm.Total == "2,5 ч", "Restore manager selection");
         vm.RoleIndex = 1;
+        await vm.RoleChange;
         Select("1");
         Require(vm.TaskName == "Другой черновик" && vm.Hours == "", "Independent drafts");
         vm.TaskName = "";
@@ -845,6 +960,7 @@ internal static class Program
     {
         if (node is UIElement { IsVisible: false }) yield break;
         if (node is TextBlock block) yield return block.Text;
+        if (node is TextBox editor) yield return editor.Text;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
             foreach (var value in Text(VisualTreeHelper.GetChild(node, i))) yield return value;
     }
