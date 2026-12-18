@@ -12,6 +12,18 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer noticeTimer = new();
     private int noticeVersion;
+    private long dismissAt;
+
+    // Derive the display and dismissal from the same deadline, even after a busy UI frame.
+    private bool UpdateCountdown()
+    {
+        long remaining = Math.Max(0, dismissAt - Environment.TickCount64);
+        long seconds = (remaining + 999) / 1000;
+        NoticeCountdown.Text = $"0:{seconds:00}";
+        if (remaining == 0) return false;
+        noticeTimer.Interval = TimeSpan.FromMilliseconds(remaining - (seconds - 1) * 1000);
+        return true;
+    }
 
     private readonly bool isDemo;
 
@@ -35,6 +47,7 @@ public partial class MainWindow : Window
         DataContext = model;
         noticeTimer.Tick += (_, _) =>
         {
+            if (UpdateCountdown()) return;
             noticeTimer.Stop();
             if (!SystemParameters.ClientAreaAnimation || !Notice.IsVisible)
             {
@@ -60,7 +73,8 @@ public partial class MainWindow : Window
             Notice.BeginAnimation(OpacityProperty, null);
             if (model.Busy || model.Message.Length == 0) return;
             if (Notice.IsVisible) FadeInNotice();
-            noticeTimer.Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7);
+            dismissAt = Environment.TickCount64 + (model.SuccessNotice ? 5000 : 7000);
+            UpdateCountdown();
             noticeTimer.Start();
         };
         Closing += (_, args) =>

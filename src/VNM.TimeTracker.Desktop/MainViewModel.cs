@@ -625,7 +625,7 @@ public partial class MainViewModel : ObservableObject
             || (state == WorkState.Completed && time == 0))
         {
             SuccessNotice = false;
-            Message = "Укажите часы от 0 до 99 999 999,99 с точностью до сотых. Для завершённой работы нужно больше нуля.";
+            Message = "Введите корректное количество часов.";
             return;
         }
         if (Started is not DateTime start || (NeedsEnd && (Finished is null || Finished < start)))

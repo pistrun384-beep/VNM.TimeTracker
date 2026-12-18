@@ -116,13 +116,16 @@ internal static class Program
                     Require(taskEditor.IsVisible && taskEditor.Text == draftName,
                         $"Engineer sees the restored draft after {role}");
                 }
+                vm.Hours = "100000000";
+                await vm.AddCommand.ExecuteAsync(null);
+                await Layout(window);
+                Require(vm.Message == "Введите корректное количество часов." && vm.TaskName == draftName &&
+                    vm.Hours == "100000000", "Invalid hours keep the draft and show a short notice");
+                vm.Hours = "2,5";
                 var frames = new GifBitmapEncoder();
-                foreach (var dark in new[] { !app.Dark, app.Dark })
+                void CapturePanel(FrameworkElement card)
                 {
-                    app.ApplyTheme(dark);
-                    await Layout(window);
-                    var card = (FrameworkElement)window.FindName("EditorCard");
-                    Require(card.IsVisible && card.ActualWidth > 0, "Editor visible");
+                    Require(card.IsVisible && card.ActualWidth > 0, "Panel visible");
                     var bitmap = new RenderTargetBitmap((int)Math.Ceiling(card.ActualWidth * 1.5),
                         (int)Math.Ceiling(card.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
                     var visual = new DrawingVisual();
@@ -133,12 +136,21 @@ internal static class Program
                     meta.SetQuery("/grctlext/Delay", (ushort)180);
                     frames.Frames.Add(BitmapFrame.Create(bitmap, null, meta, null));
                 }
+                foreach (var dark in new[] { !app.Dark, app.Dark })
+                {
+                    app.ApplyTheme(dark);
+                    await Layout(window);
+                    CapturePanel((FrameworkElement)window.FindName("EditorCard"));
+                }
+                await Task.Delay(350);
+                CapturePanel((FrameworkElement)window.FindName("Notice"));
+                vm.DismissCommand.Execute(null);
                 await vm.AddCommand.ExecuteAsync(null);
                 await Layout(window);
                 Require(!vm.HasUnsavedInput && vm.Executor == null && vm.SelectedType == null &&
                     employeeEntry.Text == "" && typeEntry.Text == "" && Text(window).Contains("Введите тип работы"),
                     "Clear selected IDs, text and draft after creation");
-                Require(vm.SuccessNotice && Text(window).Contains("Работа добавлена."), "Save notification");
+                Require(vm.SuccessNotice && Text(window).Contains("0:05") && Text(window).Contains("Работа добавлена."), "Save notification");
                 vm.RoleIndex = 2;
                 await vm.RoleChange;
                 await Layout(window);
@@ -195,6 +207,7 @@ internal static class Program
     {
         var list = (ListBox)window.FindName("OrderList");
         var notice = (Border)window.FindName("Notice");
+        var countdown = (TextBlock)window.FindName("NoticeCountdown");
         var journal = (DataGrid)window.FindName("Journal");
         Point Position(FrameworkElement element) => element.TranslatePoint(new Point(), window);
         var left = Position(list);
@@ -205,16 +218,18 @@ internal static class Program
         vm.Designation = "КД";
         await vm.CreateCommand.ExecuteAsync(null);
         await Layout(window);
-        Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(), "Duplicate overlay");
+        Require(countdown.IsVisible && countdown.Text == "0:07" && vm.Message == "Этот номер уже занят." && Stable(), "Duplicate overlay");
         vm.DismissCommand.Execute(null);
         await Layout(window);
-        Require(!notice.IsVisible && Stable(), "Dismiss overlay without moving form");
+        Require(!notice.IsVisible && !countdown.IsVisible && Stable(), "Dismiss overlay without moving form");
         await vm.CreateCommand.ExecuteAsync(null);
         await Task.Delay(500);
         await Layout(window);
         Require(notice.IsVisible && notice.Opacity > .99 && Stable(), "Visible duplicate notice");
         await Task.Delay(2500);
+        Require(countdown.Text != "0:07" && countdown.IsVisible, "Countdown advances");
         await vm.CreateCommand.ExecuteAsync(null);
+        Require(countdown.Text == "0:07", "Repeated notice restarts countdown");
         await Task.Delay(4800);
         await Layout(window);
         Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(),
@@ -1122,7 +1137,7 @@ internal static class Program
         var sample = source.Rows.First();
         var rows = Enumerable.Range(1, 50_000).Select(id => sample with
         {
-            Work = sample.Work with { Id = id, Name = $"Чертёж №{id}" }
+            Work = sample.Work with { Id = id, Name = id == 1 ? "Корпус\nСборка\nРасчёт\nСверка\nПриёмка" : $"Чертёж №{id}" }
         }).ToArray();
         var large = new OrderReport(source.Order, rows, rows.Sum(r => r.Work.Hours));
         s.Load([large]);
@@ -1145,6 +1160,12 @@ internal static class Program
             var viewer = Descendants<ScrollViewer>(grid).First(v => v.ScrollableHeight > 0);
             viewer.ScrollToTop();
             await Layout(window);
+            var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(0);
+            var person = Descendants<TextBlock>(row).First(t => t.Text == sample.EmployeeName);
+            var block = (StackPanel)person.Parent;
+            double mid = block.TranslatePoint(new Point(0, block.ActualHeight / 2), row).Y;
+            Require(row.ActualHeight > block.ActualHeight + 20 && Math.Abs(mid - row.ActualHeight / 2) <= 2,
+                "Employee and department centered in a multi-line row");
             viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
                 { RoutedEvent = Mouse.MouseWheelEvent });
             await Layout(window);
