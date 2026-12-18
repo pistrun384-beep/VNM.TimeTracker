@@ -716,7 +716,7 @@ internal static class Program
         service.FailRead = false;
         service.FailReport = true;
         await Refresh();
-        Require(!s.CanExport && vm.Message.Contains("сформировать") &&
+        Require(!s.CanExport && vm.Dashboard.CompletedCount == 4 && vm.Message.Contains("сформировать") &&
             !vm.Message.Contains("private detail"), "Report error");
         service.FailReport = false;
         await Refresh();
@@ -731,6 +731,45 @@ internal static class Program
         await Refresh();
         Require(vm.Ready && s.Choices.Length == 2 && !s.CanExport && !vm.Rows.Any() &&
             s.SelectedCount == 0 && s.Snapshot().Length == 0, "Restore empty selection");
+
+        // A second client saves another completed work and closes T-2 after the order list was read.
+        var second = data.Single(r => r.Order.Number == "T-2");
+        var extra = second.Rows.Single();
+        extra = extra with { Work = extra.Work with { Id = 9001, Hours = 1m, Name = "Сверка" } };
+        var changed = second with
+        {
+            Order = second.Order with { IsCompleted = true },
+            Rows = [.. second.Rows, extra],
+            TotalHours = second.TotalHours + 1m
+        };
+        service.PendingReport = Task.FromResult<IReadOnlyList<OrderReport>>(
+            data.Select(r => r.Order.Number == "T-2" ? changed : r).ToArray());
+        await Refresh();
+        s.SelectAllCommand.Execute(null);
+        Require(vm.Ready && vm.Items.Single(o => o.Number == "T-2").IsCompleted &&
+            vm.Dashboard.CompletedCount == 5 && vm.Overall == "91,5 ч" && s.TotalHours == 91.5m,
+            "Economist overview and report share one snapshot");
+        s.SelectOnly("1");
+        Require(s.TotalHours == 88m && vm.Overall == "91,5 ч", "Selection does not filter overview");
+        CheckExportLimits(second);
+    }
+
+    private static void CheckExportLimits(OrderReport sample)
+    {
+        // Share row references and stop at file creation instead of writing a million records.
+        var block = sample with { Rows = Enumerable.Repeat(sample.Rows.Single(), 1024).ToArray() };
+        var large = Enumerable.Repeat(block, 1024).ToArray();
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        foreach (var ext in new[] { ".xlsx", ".json", ".xml" })
+        {
+            try
+            {
+                ReportWorkbook.Save(UserRole.Economist, Path.Combine(missing, "report" + ext), large, "", true);
+                throw new Exception("Unexpected file creation");
+            }
+            catch (InvalidDataException ex) when (ext == ".xlsx" && ex.Message.Contains("Excel")) { }
+            catch (DirectoryNotFoundException) when (ext != ".xlsx") { }
+        }
     }
 
     private static async Task CheckNavigation(MainWindow window, OrderReport[] data)
@@ -793,7 +832,36 @@ internal static class Program
             await Layout(window);
             Require(Top() == top, "Progress indicator must not shift layout");
             vm.Busy = false;
-            Console.WriteLine("OK: stable navigation and out-of-order journal responses.");
+            // Closing the order on a second client does not change its journal.
+            vm.RoleIndex = (int)UserRole.Engineer;
+            await vm.RoleChange;
+            vm.TaskName = "До закрытия";
+            vm.HighlightedOrder = vm.Items.Single(o => o.Number == "1");
+            data[index] = data[index] with { Order = previous.Order with { IsCompleted = true } };
+            vm.HighlightedOrder = vm.Items.Single(o => o.Number == "T-2");
+            await Layout(window);
+            Require(vm.Selected is { Number: "T-2", IsCompleted: true } && vm.Status == "Закрыт" &&
+                !vm.Editable && !vm.CanAdd && vm.TaskName == "До закрытия" && vm.Dashboard.Closed == 1 &&
+                vm.Total == "4 ч", "Remote closure locks the editor without losing the draft");
+            await vm.AddCommand.ExecuteAsync(null);
+            Require(service.Writes == 0, "Closed order must not receive a write");
+
+            string Field(string name) => ((TextBlock)window.FindName(name)).Text;
+            service.FailReport = true;
+            vm.RoleIndex = (int)UserRole.Economist;
+            await vm.RoleChange;
+            await Layout(window);
+            Require(!vm.Ready && !vm.Summary.CanExport && Field("ReportTotal") == "—" &&
+                Field("ReportRows") == "—" && Field("ReportSelected") == "—", "Failed report hides totals");
+            service.FailReport = false;
+            await vm.RefreshCommand.ExecuteAsync(null);
+            await Layout(window);
+            Require(vm.Ready && Field("ReportTotal") == "92 ч" && Field("ReportRows") == "4" &&
+                Field("ReportSelected") == "2 из 2", "Restore report after failure");
+            vm.Summary.Query = "несуществующая работа";
+            await Layout(window);
+            Require(Field("ReportTotal") == "0 ч" && Field("ReportRows") == "0", "Valid empty report after recovery");
+            Console.WriteLine("OK: navigation, concurrent closure and report recovery.");
         }
         finally
         {
@@ -809,10 +877,35 @@ internal static class Program
         Task Refresh() => vm.RefreshCommand.ExecuteAsync(null);
         void Select(string number) => vm.HighlightedOrder = vm.Items.Single(o => o.Number == number);
         var day = new DateTime(2026, 12, 12);
+        var directory = new TestServices(data);
+        var staff = directory.Staff;
+        directory.Staff = [staff[0]];
+        var clean = new MainViewModel(directory, directory, directory, directory, directory, directory) { RoleIndex = 1 };
+        await clean.RefreshCommand.ExecuteAsync(null);
+        Require(clean.Executor?.Id == staff[0].Id && !clean.HasUnsavedInput, "Automatic employee is clean");
+        directory.Staff = [staff[1]];
+        await clean.RefreshCommand.ExecuteAsync(null);
+        Require(clean.Executor == null && !clean.HasUnsavedInput, "Removed default is not an edit");
+        clean.Executor = clean.Engineers.Single();
+        Require(clean.HasUnsavedInput, "Explicit replacement is an edit");
+        clean.TaskName = "Не терять";
+        directory.Staff = [];
+        await clean.RefreshCommand.ExecuteAsync(null);
+        Require(clean.Executor == null && clean.TaskName == "Не терять" && clean.HasUnsavedInput,
+            "Directory changes preserve entered text");
         await Refresh();
         Select("T-2");
+        Require(!vm.HasUnsavedInput, "Untouched editor is clean");
         vm.Executor = vm.Engineers.Last();
+        Require(vm.HasUnsavedInput, "Employee-only draft");
+        vm.Executor = null;
+        Require(!vm.HasUnsavedInput, "Restoring the initial selection clears the warning");
         vm.SelectedType = vm.Types.Last();
+        Select("1");
+        Require(vm.HasUnsavedInput, "Type-only draft on another order");
+        Select("T-2");
+        Require(vm.SelectedType?.Id == 2 && vm.HasUnsavedInput, "Restore type-only draft");
+        vm.Executor = vm.Engineers.Last();
         vm.TaskName = "Сверка";
         vm.Hours = "3,75";
         vm.StateIndex = (int)WorkState.Paused;

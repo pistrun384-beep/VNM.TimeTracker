@@ -238,6 +238,10 @@
                  <Setter Property="Text" Value="{Binding TotalHours, StringFormat='{}{0:0.##} ч'}"/>
                  <Setter Property="Foreground" Value="{DynamicResource Good}"/>
                  <Style.Triggers>
+                  <DataTrigger Binding="{Binding DataContext.Ready, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                   <Setter Property="Text" Value="—"/>
+                   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                  </DataTrigger>
                   <DataTrigger Binding="{Binding InvalidPeriod}" Value="True">
                    <Setter Property="Text" Value="—"/>
                    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
@@ -249,9 +253,25 @@
              </StackPanel>
              <StackPanel DockPanel.Dock="Left" Margin="18,0,28,0">
               <TextBlock Style="{StaticResource Label}" Text="Выбрано заказов"/>
-              <TextBlock FontSize="26" FontWeight="SemiBold">
-               <Run Text="{Binding SelectedCount, Mode=OneWay}"/>
-               <Run Foreground="{DynamicResource Muted}" FontSize="16" Text="{Binding Choices.Length, Mode=OneWay, StringFormat='из {0}'}"/>
+              <TextBlock x:Name="ReportSelected" FontSize="26" FontWeight="SemiBold">
+               <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                 <Setter Property="Text">
+                  <Setter.Value>
+                   <MultiBinding StringFormat="{}{0} из {1}">
+                    <Binding Path="SelectedCount"/>
+                    <Binding Path="Choices.Length"/>
+                   </MultiBinding>
+                  </Setter.Value>
+                 </Setter>
+                 <Style.Triggers>
+                  <DataTrigger Binding="{Binding DataContext.Ready, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                   <Setter Property="Text" Value="—"/>
+                   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                  </DataTrigger>
+                 </Style.Triggers>
+                </Style>
+               </TextBlock.Style>
               </TextBlock>
              </StackPanel>
              <StackPanel>
@@ -261,6 +281,10 @@
                 <Style TargetType="TextBlock">
                  <Setter Property="Text" Value="{Binding RowCount}"/>
                  <Style.Triggers>
+                  <DataTrigger Binding="{Binding DataContext.Ready, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                   <Setter Property="Text" Value="—"/>
+                   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                  </DataTrigger>
                   <DataTrigger Binding="{Binding InvalidPeriod}" Value="True">
                    <Setter Property="Text" Value="—"/>
                    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>

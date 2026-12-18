@@ -171,7 +171,8 @@ public partial class MainViewModel : ObservableObject
     };
     public string Status => Selected switch
     {
-        null => "Нет заказа", { IsCompleted: true } => "Закрыт", _ => "Открыт"
+        null => "Нет заказа", _ when !journalReady => "—",
+        { IsCompleted: true } => "Закрыт", _ => "Открыт"
     };
     public string Total => !journalReady || Selected is null ? "—" : Format(Report.Total(journal.Select(r => r.Work), Selected.Number));
     public string Overall => Dashboard.Hours;
@@ -289,12 +290,14 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Overall));
     }
 
+    private static OverviewWork ToOverview(ReportRow row) =>
+        new(row.Work.Id, row.Work.OrderNumber, row.Work.Name, row.Work.Finished, row.Work.Hours, row.WorkTypeName);
+
     private static bool MatchesJournal(IReadOnlyList<OverviewWork> overview, string number,
         IReadOnlyList<ReportRow> rows) =>
         overview.Where(r => r.OrderNumber == number).SequenceEqual(
             rows.Where(r => r.Work.State == WorkState.Completed)
-                .Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name,
-                    r.Work.Finished, r.Work.Hours, r.WorkTypeName)));
+                .Select(ToOverview));
 
     private async Task LoadJournalAsync(Order order, long version)
     {
@@ -318,6 +321,18 @@ public partial class MainViewModel : ObservableObject
                 }
                 ApplyOverview(overview);
             }
+            // A different client can close an order without changing a single work row.
+            var latest = await orders.ListAsync(Role);
+            if (version != journalVersion) return;
+            var current = latest.FirstOrDefault(o => o.Number == order.Number);
+            if (current == null)
+                throw new InvalidOperationException("Selected order is no longer available.");
+            if (current != order)
+            {
+                // Refresh the list, filters and dashboard together, retaining the editor draft.
+                await RunAsync(order.Number);
+                return;
+            }
             journal = rows;
             journalReady = true;
         }
@@ -330,6 +345,7 @@ public partial class MainViewModel : ObservableObject
         }
 
         journalLoading = false;
+        OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(Editable));
         OnPropertyChanged(nameof(CanAdd));
         OnPropertyChanged(nameof(Total));
@@ -339,6 +355,7 @@ public partial class MainViewModel : ObservableObject
     private void ResetWork()
     {
         TaskName = Hours = "";
+        initialAssignment = (Executor?.Id, SelectedType?.Id);
         editorDay = DateTime.Today;
         Started = Finished = editorDay;
         StateIndex = (int)WorkState.Completed;
@@ -391,7 +408,8 @@ public partial class MainViewModel : ObservableObject
             if (epoch != roleVersion) return false;
             var list = (await orders.ListAsync(role)).ToArray();
             if (epoch != roleVersion) return false;
-            var overview = await queries.OverviewAsync(role);
+            IReadOnlyList<OverviewWork> overview = role == UserRole.Economist
+                ? [] : await queries.OverviewAsync(role);
             if (epoch != roleVersion) return false;
             var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
             Employee[] staff = [];
@@ -407,13 +425,29 @@ public partial class MainViewModel : ObservableObject
             IReadOnlyList<ReportRow> entries = [];
             if (role == UserRole.Economist)
             {
-                Items = list;
-                ApplyOverview(overview);
-                overviewLoaded = true;
                 failure = "Не удалось сформировать отчёт. Нажмите «Обновить».";
-                var report = await reports.BuildAsync(role, list.Select(o => o.Number).ToArray());
+                IReadOnlyList<OrderReport> report;
+                try
+                {
+                    report = await reports.BuildAsync(role, list.Select(o => o.Number).ToArray());
+                }
+                catch when (epoch == roleVersion)
+                {
+                    // Keep the independent overview available when the report cannot be read.
+                    var fallback = await queries.OverviewAsync(role);
+                    if (epoch != roleVersion) return false;
+                    Items = list;
+                    ApplyOverview(fallback);
+                    overviewLoaded = true;
+                    throw;
+                }
                 if (epoch != roleVersion) return false;
-                Summary.Load(report.Select(r => r with { Rows = r.Rows.ToArray() }));
+                // Use the unfiltered snapshot for both screens, including order status.
+                var snapshot = report.Select(r => r with { Rows = r.Rows.ToArray() }).ToArray();
+                list = snapshot.Select(r => r.Order).ToArray();
+                current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
+                overview = snapshot.SelectMany(r => r.Rows).Select(ToOverview).ToArray();
+                Summary.Load(snapshot);
             }
             else if (current != null)
             {
@@ -440,7 +474,7 @@ public partial class MainViewModel : ObservableObject
             OpenEditor(current);
             retryNumber = null;
             if (saved && HighlightedOrder == null) ClearFilters();
-            if (!Economist) ApplyOverview(overview);
+            ApplyOverview(overview);
             Ready = true;
             UpdateScreen();
             SyncLabel = $"Обновлено в {DateTime.Now:HH:mm:ss}";

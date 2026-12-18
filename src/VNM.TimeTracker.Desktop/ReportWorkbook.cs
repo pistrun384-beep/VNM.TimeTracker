@@ -26,7 +26,8 @@ public static class ReportWorkbook
         var format = Path.GetExtension(path).ToLowerInvariant();
         if (format is not (".xlsx" or ".json" or ".xml")) throw new InvalidDataException("Неизвестный формат.");
         string prefix = isDemo ? "ДЕМО · учебные данные   /   " : "";
-        if (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows)
+        if (format == ".xlsx" &&
+            (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows))
             throw new InvalidDataException("Слишком много строк для Excel. Сократите период или число заказов.");
 
         // Finish the archive before replacing any existing report.
