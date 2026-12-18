@@ -98,6 +98,23 @@ internal static class Program
                     Require(taskEditor.IsVisible && taskEditor.Text == draftName,
                         $"Engineer sees the restored draft after {role}");
                 }
+                var frames = new GifBitmapEncoder();
+                foreach (var dark in new[] { !app.Dark, app.Dark })
+                {
+                    app.ApplyTheme(dark);
+                    await Layout(window);
+                    var card = (FrameworkElement)window.FindName("EditorCard");
+                    Require(card.IsVisible && card.ActualWidth > 0, "Editor visible");
+                    var bitmap = new RenderTargetBitmap((int)Math.Ceiling(card.ActualWidth * 1.5),
+                        (int)Math.Ceiling(card.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32);
+                    var visual = new DrawingVisual();
+                    using (var dc = visual.RenderOpen())
+                        dc.DrawRectangle(new VisualBrush(card), null, new Rect(card.RenderSize));
+                    bitmap.Render(visual);
+                    var meta = new BitmapMetadata("gif");
+                    meta.SetQuery("/grctlext/Delay", (ushort)180);
+                    frames.Frames.Add(BitmapFrame.Create(bitmap, null, meta, null));
+                }
                 await vm.AddCommand.ExecuteAsync(null);
                 await Layout(window);
                 Require(!vm.HasUnsavedInput, "Clear saved draft");
@@ -107,7 +124,7 @@ internal static class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 90.5m && Text(window).Contains("90,5 ч"), "Multi-order report");
                 await CheckDates(window, app);
-                await CheckReportLayout(window, vm, app);
+                await CheckReportLayout(window, vm, app, frames);
                 await CheckReport(window, vm);
                 vm.NavigateCommand.Execute("overview");
                 app.ApplyTheme(!app.Dark);
@@ -116,6 +133,19 @@ internal static class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 88m && vm.Summary.SelectedCount == 1, "Order drilldown");
                 Require(vm.Dashboard.CompletedCount == 4 && vm.Dashboard.Hours == "90,5 ч", "Independent overview");
+                vm.RoleIndex = 0;
+                await vm.RoleChange;
+                vm.Number = "T-EDITOR";
+                vm.Title = "Приёмка";
+                vm.Designation = "КД";
+                await vm.CreateCommand.ExecuteAsync(null);
+                Require(vm.Selected?.Number == "T-EDITOR", "Editor order");
+                await EditorScenario.Write(vm);
+                vm.RoleIndex = 2;
+                await vm.RoleChange;
+                vm.Summary.SelectOnly("T-EDITOR");
+                EditorScenario.Export(vm, true);
+                await CheckChoices();
                 Console.WriteLine("OK: WPF demo, two palettes, three roles, 88 / 90.5 h and order selection.");
                 app.Shutdown(0);
             }
@@ -275,7 +305,7 @@ internal static class Program
         }
     }
 
-    private static async Task CheckReportLayout(MainWindow window, MainViewModel vm, App app)
+    private static async Task CheckReportLayout(MainWindow window, MainViewModel vm, App app, GifBitmapEncoder gif)
     {
         var summary = vm.Summary;
         var original = summary.Snapshot();
@@ -336,7 +366,7 @@ internal static class Program
         await Layout(window);
         Require(mark.IsVisible && summary.SelectedCount == 1, "Restore checked order");
         Console.WriteLine("OK: scrollbar template and Space toggling checkboxes.");
-        var gif = new GifBitmapEncoder();
+
         void Capture()
         {
             var root = (FrameworkElement)window.Content;
@@ -490,14 +520,14 @@ internal static class Program
     }
 
     private sealed class TestServices(OrderReport[] data) :
-        IOrderService, IWorkService, IEmployeeService, IWorkTypeService, IReportService, IRoleQueries
+        IOrderService, IWorkEditor, IEmployeeService, IWorkTypeService, IReportService, IRoleQueries
     {
         public Task<IReadOnlyList<OrderReport>>? PendingReport { get; set; }
         public Task? PendingWrite { get; set; }
         public int ReportReads { get; private set; }
         public int JournalReads { get; private set; }
         public Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role) =>
-            Task.FromResult<IReadOnlyList<OverviewWork>>(data.SelectMany(o => o.Rows)
+            Task.FromResult<IReadOnlyList<OverviewWork>>(data.SelectMany(o => o.Rows).Where(r => r.Work.State == WorkState.Completed)
                 .Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name,
                     r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray());
 
@@ -538,7 +568,25 @@ internal static class Program
                 .Rows.Select(r => r.Work).ToArray()));
         public Task CreateAsync(UserRole role, Order order) => PendingWrite ?? throw new NotSupportedException();
         public Task CompleteAsync(UserRole role, string number) => throw new NotSupportedException();
-        public Task AddAsync(UserRole role, Work work)
+        public Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role) =>
+            Task.FromResult<IReadOnlyList<string>>(["Отдел А", "Отдел Б"]);
+        public bool Ambiguous { get; set; }
+        public WorkInput? LastInput { get; private set; }
+        public async Task<Work> CreateWorkAsync(UserRole role, WorkInput input)
+        {
+            LastInput = input;
+            if (Ambiguous && input.EmployeeName != null) throw new EmployeeChoiceRequired(Staff);
+            if (Ambiguous && input.TypeName != null)
+                throw new WorkTypeChoiceRequired([new(1, "КД"), new(2, "кд")]);
+            await AddAsync(role, input.Value);
+            return input.Value;
+        }
+        public Task<Work> UpdateWorkAsync(UserRole role, Work original, WorkInput input)
+        {
+            Writes++;
+            throw new WorkVersionConflict();
+        }
+        private Task AddAsync(UserRole role, Work work)
         {
             Writes++;
             if (PendingWrite != null) return PendingWrite;
@@ -868,6 +916,37 @@ internal static class Program
             window.DataContext = original;
             await Layout(window);
         }
+    }
+
+    private static async Task CheckChoices()
+    {
+        var order = new Order("A", "КД", "Проект", false);
+        var work = new Work(7, "Сверка", 1, 1, "A", 1, WorkState.InProgress, new(2026, 12, 10), null);
+        var row = new ReportRow(work, "Инженер А", "Отдел А", "КД");
+        var service = new TestServices([new(order, [row], 0)]) { Ambiguous = true };
+        service.Staff[1] = service.Staff[1] with { FullName = "Инженер А" };
+        var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 1 };
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.EmployeeText = "Инженер А";
+        vm.TypeText = "КД";
+        vm.TaskName = "Ввод";
+        vm.Hours = "1";
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(vm.People?.Count == 2 && !vm.CanAdd && vm.TypeText == "КД", "Employee choices");
+        vm.EmployeePick = vm.EmployeeOptions.Last();
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(vm.Kinds?.Count == 2 && vm.Executor?.Id == 4 && vm.TaskName == "Ввод", "Type choices");
+        vm.TypePick = vm.TypeOptions.First();
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(service.LastInput is { EmployeeName: null, TypeName: null, Department: null,
+            Value.EmployeeId: 4, Value.WorkTypeId: 1 } && service.Writes == 1, "Retry by ID");
+        vm.EditWorkCommand.Execute(7);
+        vm.TaskName = "Моя версия";
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(vm.OriginalWork == work && vm.TaskName == "Моя версия" && service.Writes == 2 &&
+            vm.Message.Contains("изменилась"), "No overwrite after conflict");
+        vm.CancelEditCommand.Execute(null);
+        Require(!vm.Editing && !vm.HasUnsavedInput, "Discard only edit");
     }
 
     private static async Task CheckEditor(OrderReport[] data)

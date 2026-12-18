@@ -90,8 +90,7 @@ internal static class Program
             await vm.CloseCommand.ExecuteAsync(null);
             Check(vm.Selected?.IsCompleted == true, "close");
             await Create("2");
-            await Add("2,5");
-            await Add("1", WorkState.Cancelled);
+            await EditorScenario.Write(vm);
             await Create("3");
         }
 
@@ -105,10 +104,13 @@ internal static class Program
         Check(summary.CompletedWorks.All(r => r.EmployeeName == engineer.FullName &&
             r.DepartmentName == engineer.DepartmentName && r.WorkTypeName == type.Name), "details");
         summary.SelectOnly("2");
+        EditorScenario.Export(vm, false);
         Check(summary.TotalHours == 2.5m && vm.Rows.Count() == 1, "2.5 h");
         summary.SelectOnly("3");
         Check(summary.TotalHours == 0 && !vm.Rows.Any(), "empty");
         await using var db = ProductionContext.FromEnvironment();
+        Check(await db.Set<Order>().AnyAsync(o => o.Number == "2" && o.IsCompleted) &&
+            await db.Set<Work>().CountAsync(w => w.OrderNumber == "2") == 2, "editor persisted");
         Check(await db.Set<Order>().AnyAsync(o => o.Number == "1" && o.IsCompleted), "closed");
         Check(await db.Set<Work>().CountAsync(w => w.OrderNumber == "1") == 3, "journal");
         Check(await db.Set<Work>().AnyAsync(w => w.OrderNumber == "2" &&

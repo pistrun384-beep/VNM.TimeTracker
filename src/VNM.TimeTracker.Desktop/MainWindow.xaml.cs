@@ -52,6 +52,8 @@ public partial class MainWindow : Window
         };
         model.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(model.Editing) && model.Editing)
+                Dispatcher.InvokeAsync(() => EditorCard.BringIntoView(), DispatcherPriority.Loaded);
             if (e.PropertyName != nameof(model.Message) && e.PropertyName != nameof(model.Busy)) return;
             noticeVersion++;
             noticeTimer.Stop();

@@ -11,13 +11,13 @@ public partial class MainViewModel : ObservableObject
     private const string PeriodWarning = "Дата начала периода не может быть позже даты окончания.";
 
     private readonly IOrderService orders;
-    private readonly IWorkService works;
+    private readonly IWorkEditor works;
 
     private readonly IEmployeeService employees;
     private readonly IWorkTypeService workTypes;
     private readonly IReportService reports;
 
-    public MainViewModel(IOrderService orders, IWorkService works, IEmployeeService employees,
+    public MainViewModel(IOrderService orders, IWorkEditor works, IEmployeeService employees,
         IWorkTypeService workTypes, IReportService reports, IRoleQueries queries)
     {
         this.orders = orders;
@@ -58,23 +58,23 @@ public partial class MainViewModel : ObservableObject
     public UserRole Role => (UserRole)RoleIndex;
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
-    [ObservableProperty] private Employee? executor;
-    [ObservableProperty] private WorkType? selectedType;
-
-    public string DirectoryHint => Engineers.Length == 0 ? "Нет активных инженеров. Обновите справочник."
-        : Types.Length == 0 ? "Нет типов работ. Обновите справочник."
-        : Executor == null ? "Выберите исполнителя."
+    public string DirectoryHint => People != null ? "Выберите исполнителя по подразделению и ID."
+        : Kinds != null ? "Выберите тип работы по ID."
+        : string.IsNullOrWhiteSpace(EmployeeText) ? "Введите ФИО или выберите исполнителя из списка."
         : "";
-    public bool CanAdd => Editable && Executor != null && SelectedType != null &&
+
+    private bool Assigned => People == null && Kinds == null &&
+        !string.IsNullOrWhiteSpace(EmployeeText) && !string.IsNullOrWhiteSpace(TypeText);
+    public bool CanAdd => Editable && Engineer && Assigned &&
         !string.IsNullOrWhiteSpace(TaskName) && !string.IsNullOrWhiteSpace(Hours) &&
         StateIndex >= 0 && StateIndex < States.Length && Started != null && (!NeedsEnd || Finished != null);
-    partial void OnExecutorChanged(Employee? value) => UpdateAssignment();
-    partial void OnSelectedTypeChanged(WorkType? value) => UpdateAssignment();
-
     private void UpdateAssignment()
     {
         OnPropertyChanged(nameof(CanAdd));
         OnPropertyChanged(nameof(DirectoryHint));
+        OnPropertyChanged(nameof(EmployeePick));
+        OnPropertyChanged(nameof(TypePick));
+        OnPropertyChanged(nameof(ShowDepartments));
     }
 
     public string[] Roles { get; } = ["Руководитель", "Инженер", "Экономист"];
@@ -183,6 +183,8 @@ public partial class MainViewModel : ObservableObject
 
     private object DisplayRow(Work w, string employee, string department, string type) => new
     {
+        WorkId = w.Id,
+        CanEdit = Engineer && Editable && !Editing && w.State is WorkState.InProgress or WorkState.Paused,
         Name = Economist ? $"№ {w.OrderNumber}  ·  {w.Name}" : w.Name,
         EmployeeName = employee, Department = department, WorkTypeName = type,
         StateCode = w.State, State = States[(int)w.State], Time = Format(w.Hours),
@@ -234,6 +236,7 @@ public partial class MainViewModel : ObservableObject
         ResetWork();
         Executor = null;
         SelectedType = null;
+        Departments = [];
         Engineers = [];
         Types = [];
         Summary.Invalidate();
@@ -354,6 +357,8 @@ public partial class MainViewModel : ObservableObject
 
     private void ResetWork()
     {
+        OriginalWork = null;
+        creation = null;
         TaskName = Hours = "";
         initialAssignment = (Executor?.Id, SelectedType?.Id);
         editorDay = DateTime.Today;
@@ -392,9 +397,25 @@ public partial class MainViewModel : ObservableObject
                     if (epoch != roleVersion) return false;
                     saved = true;
                 }
+                catch (EmployeeChoiceRequired choice) when (epoch == roleVersion)
+                {
+                    People = choice.Candidates;
+                    rejection = choice.Message;
+                }
+                catch (WorkTypeChoiceRequired choice) when (epoch == roleVersion)
+                {
+                    Kinds = choice.Candidates;
+                    rejection = choice.Message;
+                }
+                catch (WorkVersionConflict)
+                {
+                    rejection = "Работа изменилась. Ввод сохранён. Сверьте журнал и откройте запись заново.";
+                }
+                catch (DuplicateWork error) { rejection = error.Message; }
+                catch (ActiveWorksPreventClosure error) { rejection = error.Message; }
                 catch (ArgumentException)
                 {
-                    rejection = "Проверьте поля формы, исполнителя и тип работы.";
+                    rejection = "Проверьте поля формы, исполнителя, подразделение и тип работы.";
                 }
                 catch (InvalidOperationException)
                 {
@@ -412,10 +433,13 @@ public partial class MainViewModel : ObservableObject
                 ? [] : await queries.OverviewAsync(role);
             if (epoch != roleVersion) return false;
             var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
+            string[] units = [];
             Employee[] staff = [];
             WorkType[] types = [];
             if (role == UserRole.Engineer)
             {
+                units = (await works.DepartmentsAsync(role)).ToArray();
+                if (epoch != roleVersion) return false;
                 staff = (await employees.ListAsync()).Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
                 if (epoch != roleVersion) return false;
                 types = (await workTypes.ListAsync()).ToArray();
@@ -467,6 +491,7 @@ public partial class MainViewModel : ObservableObject
 
             // Changing ItemsSource can clear two-way ComboBox selections synchronously.
             if (Ready) RememberDraft(Selected);
+            Departments = units;
             Engineers = staff;
             Types = types;
             Items = list;
@@ -584,23 +609,39 @@ public partial class MainViewModel : ObservableObject
             Message = "Проверьте даты. Окончание не может быть раньше начала.";
             return;
         }
-        if (Executor is not { } employee || SelectedType is not { } type)
+        if (!Assigned)
         {
             SuccessNotice = false;
             Message = "Выберите исполнителя и тип работы.";
             return;
         }
-        var work = new Work(0, TaskName.Trim(), type.Id, time, order.Number, employee.Id, state,
+        var original = OriginalWork;
+        var work = new Work(original?.Id ?? 0, TaskName.Trim(), SelectedType?.Id ?? 0, time,
+            order.Number, Executor?.Id ?? 0, state,
             DateOnly.FromDateTime(start), NeedsEnd ? DateOnly.FromDateTime(Finished!.Value) : null);
+        var request = new WorkInput(work, Executor == null ? EmployeeText : null,
+            SelectedType == null ? TypeText : null, Executor == null ? Department : null);
         var submitted = CurrentDraft();
         await RunAsync(order.Number, async () =>
         {
-            await works.AddAsync(Role, work);
+            if (original == null) await works.CreateWorkAsync(Role, request);
+            else await works.UpdateWorkAsync(Role, original, request);
             // Drop only the saved draft, even if a role change moved it into the cache.
             if (drafts.TryGetValue(order.Number, out var cached) && cached == submitted)
-                drafts.Remove(order.Number);
+            {
+                if (submitted.Creation != null) drafts[order.Number] = submitted.Creation;
+                else drafts.Remove(order.Number);
+            }
             if (Engineer && Selected?.Number == order.Number && CurrentDraft() == submitted)
-                ResetWork();
-        }, "Работа добавлена.");
+            {
+                if (submitted.Creation != null) Restore(submitted.Creation);
+                else
+                {
+                    if (Executor == null) Executor = null;
+                    if (SelectedType == null) SelectedType = null;
+                    ResetWork();
+                }
+            }
+        }, original == null ? "Работа добавлена." : "Изменения сохранены.");
     }
 }

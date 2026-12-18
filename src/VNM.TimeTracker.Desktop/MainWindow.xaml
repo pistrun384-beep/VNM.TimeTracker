@@ -385,41 +385,64 @@
             </DockPanel>
            </StackPanel>
           </Border>
-          <Border Style="{StaticResource Card}" Visibility="{Binding Engineer, Converter={StaticResource Visible}}" IsEnabled="{Binding Editable}">
+          <Border Style="{StaticResource Card}" x:Name="EditorCard" Visibility="{Binding Engineer, Converter={StaticResource Visible}}" IsEnabled="{Binding Editable}">
            <StackPanel>
-            <TextBlock FontSize="13" Margin="0,0,0,10">
-             <TextBlock.Style>
-              <Style TargetType="TextBlock">
-               <Setter Property="Text" Value="{Binding DirectoryHint}"/>
-               <Setter Property="Foreground" Value="{DynamicResource Alert}"/>
-               <Style.Triggers>
-                <DataTrigger Binding="{Binding DirectoryHint}" Value="">
-                 <Setter Property="Text" Value="У каждого заказа свой черновик. Он хранится до закрытия окна."/>
-                 <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-                </DataTrigger>
-               </Style.Triggers>
-              </Style>
-             </TextBlock.Style>
-            </TextBlock>
+            <DockPanel Margin="0,0,0,8" Visibility="{Binding Editing, Converter={StaticResource Visible}}">
+             <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Command="{Binding CancelEditCommand}" Content="Отменить правку"/>
+             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap">
+              <Run Text="Правка работы №"/><Run Text="{Binding OriginalWork.Id, Mode=OneWay}"/>
+              <Run Text=" · Для завершения или отмены измените состояние."/>
+             </TextBlock>
+            </DockPanel>
+            <TextBlock Text="{Binding DirectoryHint}" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,0,0,8"/>
             <UniformGrid Rows="1" Margin="0,0,0,10">
              <StackPanel Margin="0,0,10,0">
-              <TextBlock Style="{StaticResource Label}" Text="Исполнитель"/>
-              <ComboBox ItemsSource="{Binding Engineers}" SelectedItem="{Binding Executor, Mode=TwoWay}"
-                        DisplayMemberPath="FullName" AutomationProperties.Name="Исполнитель"/>
+              <DockPanel>
+               <TextBlock Style="{StaticResource Label}" DockPanel.Dock="Left" Text="Исполнитель"/>
+               <TextBlock Foreground="{DynamicResource Muted}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis"
+                          Text="{Binding Executor.Id, StringFormat='ID {0}', TargetNullValue=''}" ToolTip="{Binding Executor.DepartmentName}"/>
+              </DockPanel>
+              <DockPanel>
+               <ComboBox DockPanel.Dock="Right" Width="40" Margin="4,0,0,0" ItemsSource="{Binding EmployeeOptions}"
+                         SelectedItem="{Binding EmployeePick, Mode=TwoWay}" AutomationProperties.Name="Выбор исполнителя" ToolTip="Выбрать из справочника">
+                <ComboBox.ItemTemplate>
+                 <DataTemplate>
+                  <TextBlock><Run Text="{Binding FullName, Mode=OneWay}"/> · <Run Text="{Binding DepartmentName, Mode=OneWay}"/> · ID <Run Text="{Binding Id, Mode=OneWay}"/></TextBlock>
+                 </DataTemplate>
+                </ComboBox.ItemTemplate>
+               </ComboBox>
+               <TextBox Text="{Binding EmployeeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Исполнитель"/>
+              </DockPanel>
              </StackPanel>
              <StackPanel>
-              <TextBlock Style="{StaticResource Label}" Text="Тип работы"/>
-              <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}"
-                        DisplayMemberPath="Name" AutomationProperties.Name="Тип работы"/>
+              <DockPanel>
+               <TextBlock Style="{StaticResource Label}" DockPanel.Dock="Left" Text="Тип работы"/>
+               <TextBlock Foreground="{DynamicResource Muted}" Margin="8,0,0,0" Text="{Binding SelectedType.Id, StringFormat='ID {0}', TargetNullValue=''}"/>
+              </DockPanel>
+              <DockPanel>
+               <ComboBox DockPanel.Dock="Right" Width="40" Margin="4,0,0,0" ItemsSource="{Binding TypeOptions}"
+                         SelectedItem="{Binding TypePick, Mode=TwoWay}" AutomationProperties.Name="Выбор типа" ToolTip="Выбрать из справочника">
+                <ComboBox.ItemTemplate>
+                 <DataTemplate>
+                  <TextBlock><Run Text="{Binding Name, Mode=OneWay}"/> · ID <Run Text="{Binding Id, Mode=OneWay}"/></TextBlock>
+                 </DataTemplate>
+                </ComboBox.ItemTemplate>
+               </ComboBox>
+               <TextBox Text="{Binding TypeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Тип работы"/>
+              </DockPanel>
              </StackPanel>
             </UniformGrid>
+            <DockPanel Margin="0,0,0,10" Visibility="{Binding ShowDepartments, Converter={StaticResource Visible}}">
+             <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="Подразделение нового исполнителя"/>
+             <ComboBox ItemsSource="{Binding Departments}" SelectedItem="{Binding Department}" AutomationProperties.Name="Подразделение"/>
+            </DockPanel>
             <DockPanel Margin="0,0,0,10">
              <StackPanel DockPanel.Dock="Right" Width="150"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Часы"/><TextBox Text="{Binding Hours, UpdateSourceTrigger=PropertyChanged}"/></StackPanel></StackPanel>
              <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название работы"/><TextBox Text="{Binding TaskName, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
             </DockPanel>
             <DockPanel>
-             <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="Добавить работу" IsEnabled="{Binding CanAdd}" Command="{Binding AddCommand}"/>
+             <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="{Binding SaveLabel}" IsEnabled="{Binding CanAdd}" Command="{Binding AddCommand}"/>
              <StackPanel Orientation="Horizontal">
               <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Начало"/><DatePicker Width="164" Height="38" SelectedDate="{Binding Started}" /></StackPanel>
               <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Окончание"/><DatePicker Width="164" Height="38" SelectedDate="{Binding Finished}" IsEnabled="{Binding NeedsEnd}"/></StackPanel>
@@ -458,6 +481,10 @@
                  <StackPanel Margin="10,8">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding WorkTypeName}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/>
+                  <Button Content="Изменить" HorizontalAlignment="Left" Margin="0,6,0,0" Style="{StaticResource Secondary}"
+                          Visibility="{Binding CanEdit, Converter={StaticResource Visible}}"
+                          Command="{Binding DataContext.EditWorkCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                          CommandParameter="{Binding WorkId}"/>
                  </StackPanel>
                 </DataTemplate>
                </DataGridTemplateColumn.CellTemplate>
