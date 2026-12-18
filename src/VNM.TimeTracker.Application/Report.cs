@@ -3,15 +3,14 @@ namespace VNM.TimeTracker.Application;
 
 public interface IOrderService
 {
-    Task<IReadOnlyList<Order>> ListAsync();
-    Task CreateAsync(Order order);
-    Task CompleteAsync(string number);
+    Task<IReadOnlyList<Order>> ListAsync(UserRole role);
+    Task CreateAsync(UserRole role, Order order);
+    Task CompleteAsync(UserRole role, string number);
 }
 
 public interface IWorkService
 {
-    Task AddAsync(Work work);
-    Task<IReadOnlyList<Work>> ListAsync(string orderNumber);
+    Task AddAsync(UserRole role, Work work);
 }
 
 public static class Report

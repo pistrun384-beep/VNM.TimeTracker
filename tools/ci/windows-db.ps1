@@ -41,6 +41,73 @@ try {
                 }
             }
         }
+        ./database.ps1 -Status -Port 55432 -Bin $bin
+        ./database.ps1 -Backup -Port 55432 -Bin $bin
+        Invoke-Checked psql ($db + 'INSERT INTO "Order" ("Number","Designation","Name","IsCompleted") VALUES (''TEST-ci'',''CI'',''Sample'',false)')
+        Invoke-Checked psql ($db + 'INSERT INTO "Work" ("Name","WorkTypeId","Hours","OrderNumber","EmployeeId","State","Started","Finished") VALUES (''Sample'',1,2,''TEST-ci'',1,2,current_date,current_date)')
+        # Change only a text field between preview and confirmation.
+        & {
+            function Read-Host {
+                Invoke-Checked psql ($db + 'UPDATE "Work" SET "Name"=''Revised'' WHERE "OrderNumber"=''TEST-ci''') | Out-Null
+                return 'DELETE TEST-ci'
+            }
+            $failed=$false
+            try { ./database.ps1 -ClearTestData -Number TEST-ci -Port 55432 -Bin $bin }
+            catch { $failed=$true }
+            if (!$failed) { throw 'Stale preview accepted' }
+        }
+        if ((Invoke-Checked psql ($db + 'SELECT "Name" FROM "Work" WHERE "OrderNumber"=''TEST-ci''')) -ne 'Revised') {
+            throw 'Concurrent change lost'
+        }
+        # Stall only this disposable cluster's dump on an unrelated table.
+        $blocker=Start-Job -ScriptBlock {
+            $env:PGAPPNAME='cleanup-probe'
+            psql -X -h 127.0.0.1 -p 55432 -U postgres -d vnm_timetracker -c 'BEGIN; LOCK TABLE setup_probe IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(60); ROLLBACK'
+        }
+        function Wait-Probe([string]$condition) {
+            for ($i=0; $i -lt 100; $i++) {
+                $pidText=Invoke-Checked psql ($db + "SELECT pid FROM pg_stat_activity WHERE datname='vnm_timetracker' AND $condition")
+                if ($pidText) { return [int]$pidText }
+                Start-Sleep -Milliseconds 100
+            }
+            throw "Probe did not reach $condition"
+        }
+        try {
+            $probeId=Wait-Probe "application_name='cleanup-probe' AND wait_event='PgSleep'"
+            $cleanup=Start-Job -ArgumentList $bin,$PWD.Path -ScriptBlock {
+                param($tools,$root)
+                Set-Location $root
+                'DELETE TEST-ci' | pwsh -NoProfile -File ./database.ps1 -ClearTestData -Number TEST-ci -Port 55432 -Bin $tools 2>&1 | Out-Host
+                $LASTEXITCODE
+            }
+            $dumpId=Wait-Probe "application_name='pg_dump' AND wait_event_type='Lock'"
+            $attemptWrite='SET lock_timeout=500; INSERT INTO "Work" ("Name","WorkTypeId","Hours","OrderNumber","EmployeeId","State","Started","Finished") VALUES (''Late'',1,2,''TEST-ci'',1,2,current_date,current_date)'
+            $failure=& psql @db $attemptWrite 2>&1
+            if (!$LASTEXITCODE -or "$failure" -notmatch 'lock timeout') { throw "Expected blocked insert: $failure" }
+            Invoke-Checked psql ($db + "SELECT pg_terminate_backend($dumpId)") | Out-Null
+            if (!(Wait-Job $cleanup -Timeout 20) -or (Receive-Job $cleanup) -ne 1) { throw 'Expected backup failure' }
+        } finally {
+            if ($probeId) { Invoke-Checked psql ($db + "SELECT pg_terminate_backend($probeId)") | Out-Null }
+            if ($cleanup) { Remove-Job $cleanup -Force }
+            Remove-Job $blocker -Force
+        }
+        if ((Invoke-Checked psql ($db + 'SELECT "Name" FROM "Work" WHERE "OrderNumber"=''TEST-ci''')) -ne 'Revised') {
+            throw 'Backup failure changed work'
+        }
+        $prior=@(Get-ChildItem "$env:LOCALAPPDATA/VNM.Backups/*.dump")
+        foreach ($answer in 'cancel','DELETE TEST-ci') {
+            $answer | pwsh -NoProfile -File ./database.ps1 -ClearTestData -Number TEST-ci -Port 55432 -Bin $bin
+            if ($LASTEXITCODE) { throw 'Cleanup failed' }
+            $left = Invoke-Checked psql ($db + 'SELECT count(*) FROM "Order"')
+            if ([int]$left -ne [int]($answer -eq 'cancel')) { throw 'Unexpected cleanup result' }
+        }
+        $archive=@(Get-ChildItem "$env:LOCALAPPDATA/VNM.Backups/*.dump" | Where-Object FullName -NotIn $prior.FullName)
+        if ($archive.Count -ne 1) { throw 'Expected one cleanup archive' }
+        $connection=@('-h','127.0.0.1','-p','55432','-U','postgres')
+        Invoke-Checked createdb ($connection + 'cleanup_restore')
+        Invoke-Checked pg_restore ($connection + @('-e','-d','cleanup_restore',$archive[0].FullName))
+        $restored=Invoke-Checked psql ($connection + @('-d','cleanup_restore','-Atc','SELECT w."Name" FROM "Work" w JOIN "Order" o ON o."Number"=w."OrderNumber" WHERE o."Number"=''TEST-ci'''))
+        if ($restored -ne 'Revised') { throw 'Incomplete cleanup backup' }
         Write-Host 'OK: setup.ps1 first install and repeat with persisted key and data'
     } finally { $env:LOCALAPPDATA = $originalProfile }
     $project = 'tests/VNM.TimeTracker.DatabaseSmoke'

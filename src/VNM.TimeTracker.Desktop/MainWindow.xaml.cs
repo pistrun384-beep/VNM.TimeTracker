@@ -10,8 +10,8 @@ namespace VNM.TimeTracker.Desktop;
 
 public partial class MainWindow : Window
 {
-    private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
-
+    private readonly DispatcherTimer noticeTimer = new();
+    private int noticeVersion;
     private readonly bool isDemo;
 
     public MainWindow()
@@ -23,25 +23,50 @@ public partial class MainWindow : Window
         {
             isDemo = true;
             var demo = new DemoServices();
-            model = new MainViewModel(demo, demo, demo, demo, demo);
+            model = new MainViewModel(demo, demo, demo, demo, demo, demo);
         }
         else
         {
             var postgres = new PostgresServices();
-            model = new MainViewModel(postgres, postgres, postgres, postgres, postgres);
+            model = new MainViewModel(postgres, postgres, postgres, postgres, postgres, postgres);
             StorageMode.Text = "Режим PostgreSQL";
         }
         DataContext = model;
+        // WPF expresses dash lengths in units of the stroke thickness.
+        double circumference = Math.PI * (NoticeRing.Width - NoticeRing.StrokeThickness) / NoticeRing.StrokeThickness;
+        NoticeRing.StrokeDashArray = new System.Windows.Media.DoubleCollection { circumference, circumference };
         noticeTimer.Tick += (_, _) =>
         {
             noticeTimer.Stop();
-            if (model.SuccessNotice) model.DismissCommand.Execute(null);
+            if (!SystemParameters.ClientAreaAnimation || !Notice.IsVisible)
+            {
+                model.DismissCommand.Execute(null);
+                return;
+            }
+
+            var version = noticeVersion;
+            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(200));
+            fade.Completed += (_, _) =>
+            {
+                if (version == noticeVersion) model.DismissCommand.Execute(null);
+            };
+            Notice.BeginAnimation(OpacityProperty, fade);
         };
         model.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName != nameof(model.Message)) return;
+            if (e.PropertyName == nameof(model.Editing) && model.Editing)
+                Dispatcher.InvokeAsync(() => EditorCard.BringIntoView(), DispatcherPriority.Loaded);
+            if (e.PropertyName != nameof(model.Message) && e.PropertyName != nameof(model.Busy)) return;
+            noticeVersion++;
             noticeTimer.Stop();
-            if (model.SuccessNotice && model.Message.Length > 0) noticeTimer.Start();
+            NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, null);
+            Notice.BeginAnimation(OpacityProperty, null);
+            if (model.Busy || model.Message.Length == 0) return;
+            if (Notice.IsVisible) FadeInNotice();
+            noticeTimer.Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7);
+            NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty,
+                new DoubleAnimation(0, circumference, noticeTimer.Interval));
+            noticeTimer.Start();
         };
         Closing += (_, args) =>
         {
@@ -60,21 +85,23 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel { Economist: true, Busy: false, Ready: true } model ||
             !model.Summary.CanExport) return;
 
+        var role = model.Role;
+        long version = model.RoleVersion;
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить отчёт по трудозатратам",
-            FileName = ReportWorkbook.FileName(isDemo),
-            Filter = "Книга Excel (*.xlsx)|*.xlsx",
-            DefaultExt = ".xlsx",
+            FileName = Path.GetFileNameWithoutExtension(ReportWorkbook.FileName(isDemo)),
+            Filter = "Книга Excel (*.xlsx)|*.xlsx|JSON (*.json)|*.json|XML (*.xml)|*.xml",
+            DefaultExt = "",
             AddExtension = true,
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(this) != true || !model.CanExport(version) || model.Busy) return;
         model.SuccessNotice = false;
         model.Message = "";
-        if (!string.Equals(Path.GetExtension(dialog.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
+        if (Path.GetExtension(dialog.FileName).ToLowerInvariant() is not (".xlsx" or ".json" or ".xml"))
         {
-            model.Message = "Сохраните отчёт с расширением .xlsx.";
+            model.Message = "Сохраните отчёт с расширением .xlsx, .json или .xml.";
             return;
         }
 
@@ -84,19 +111,31 @@ public partial class MainWindow : Window
         model.Busy = true;
         try
         {
-            await Task.Run(() => ReportWorkbook.Save(path, orders, caption, isDemo));
+            bool committed = false;
+            await Task.Run(() => ReportWorkbook.Save(role, path, orders, caption, isDemo,
+                commit => Dispatcher.Invoke(() =>
+                {
+                    if (!model.CanExport(version)) return;
+                    commit();
+                    committed = true;
+                })));
+            if (model.RoleVersion != version || !committed) return;
             model.SuccessNotice = true;
             model.Message = $"Отчёт сохранён в {path}";
         }
         catch (InvalidDataException ex)
         {
+            DiagnosticsLog.Write("Export", ex);
+            if (model.RoleVersion != version) return;
             model.Message = ex.Message;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            model.Message = "Не удалось записать отчёт. Закройте файл в Excel или выберите другую папку.";
+            DiagnosticsLog.Write("Export", ex);
+            if (model.RoleVersion != version) return;
+            model.Message = "Не удалось записать отчёт. Закройте файл или выберите другую папку.";
         }
-        finally { model.Busy = false; }
+        finally { if (model.RoleVersion == version) model.Busy = false; }
     }
 
     private void ToggleTheme(object sender, RoutedEventArgs e)
@@ -120,10 +159,15 @@ public partial class MainWindow : Window
 
     private void Reveal(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (e.NewValue is not true || !SystemParameters.ClientAreaAnimation) return;
-        var panel = (UIElement)sender;
-        panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+        if (e.NewValue is true) FadeInNotice();
+    }
+
+    private void FadeInNotice()
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        Notice.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))
         {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
             FillBehavior = FillBehavior.Stop
         });
     }

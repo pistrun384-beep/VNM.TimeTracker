@@ -49,13 +49,18 @@ internal static class Program
 
     private static async Task Verify(MainViewModel vm, bool write)
     {
-        Check(vm.Ready && vm.Engineers.Any() && vm.Types.Any(), "directories");
+        Check(vm.Ready, "manager ready");
+        vm.RoleIndex = 1;
+        await vm.RoleChange;
+        var engineer = vm.Engineers.First();
+        var type = vm.Types.First();
         vm.NavigateCommand.Execute("workspace");
         if (write)
         {
             async Task Create(string number)
             {
                 vm.RoleIndex = 0;
+                await vm.RoleChange;
                 vm.Number = number;
                 vm.Title = number == "1" ? "Реактор" : "Заказ " + number;
                 vm.Designation = "КД";
@@ -66,6 +71,7 @@ internal static class Program
             async Task Add(string hours, WorkState state = WorkState.Completed)
             {
                 vm.RoleIndex = 1;
+                await vm.RoleChange;
                 vm.Executor = vm.Engineers.First();
                 vm.SelectedType = vm.Types.First();
                 vm.TaskName = "Работа " + hours;
@@ -79,28 +85,36 @@ internal static class Program
             await Create("1");
             foreach (var hours in new[] { "20", "64", "4" }) await Add(hours);
             vm.RoleIndex = 0;
+            await vm.RoleChange;
             vm.ConfirmCommand.Execute(null);
             await vm.CloseCommand.ExecuteAsync(null);
             Check(vm.Selected?.IsCompleted == true, "close");
             await Create("2");
-            await Add("2,5");
-            await Add("1", WorkState.Cancelled);
+            await EditorScenario.Write(vm);
             await Create("3");
         }
 
+        vm.Selected = vm.Items.Single(o => o.Number == "2");
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(vm.Selected is { Number: "2", IsCompleted: true } && vm.Rows.Count() == 2 &&
+            vm.Total == "2,5 ч" && !vm.Editable, "closed journal after load");
         vm.RoleIndex = 2;
+        await vm.RoleChange;
         var summary = vm.Summary;
         summary.SelectAllCommand.Execute(null);
         Check(summary.TotalHours == 90.5m && vm.Rows.Count() == 4, "90.5 h");
         summary.SelectOnly("1");
         Check(summary.TotalHours == 88m && vm.Rows.Count() == 3, "88 h");
-        Check(summary.CompletedWorks.All(r => r.EmployeeName == vm.Engineers.First().FullName &&
-            r.DepartmentName == vm.Engineers.First().DepartmentName && r.WorkTypeName == vm.Types.First().Name), "details");
+        Check(summary.CompletedWorks.All(r => r.EmployeeName == engineer.FullName &&
+            r.DepartmentName == engineer.DepartmentName && r.WorkTypeName == type.Name), "details");
         summary.SelectOnly("2");
+        EditorScenario.Export(vm, false);
         Check(summary.TotalHours == 2.5m && vm.Rows.Count() == 1, "2.5 h");
         summary.SelectOnly("3");
         Check(summary.TotalHours == 0 && !vm.Rows.Any(), "empty");
         await using var db = ProductionContext.FromEnvironment();
+        Check(await db.Set<Order>().AnyAsync(o => o.Number == "2" && o.IsCompleted) &&
+            await db.Set<Work>().CountAsync(w => w.OrderNumber == "2") == 2, "editor persisted");
         Check(await db.Set<Order>().AnyAsync(o => o.Number == "1" && o.IsCompleted), "closed");
         Check(await db.Set<Work>().CountAsync(w => w.OrderNumber == "1") == 3, "journal");
         Check(await db.Set<Work>().AnyAsync(w => w.OrderNumber == "2" &&
