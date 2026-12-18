@@ -19,10 +19,22 @@ public static class Report
     {
         ArgumentNullException.ThrowIfNull(works);
         decimal total = 0;
-        foreach (var work in works)
+        // Keep array iteration unboxed. The journal's projected sequence stays lazy.
+        if (works is Work[] rows)
+        {
+            foreach (var work in rows) Add(work);
+        }
+        else
+        {
+            foreach (var work in works) Add(work);
+        }
+        return total;
+
+        void Add(Work work)
+        {
             if (work.State == WorkState.Completed && work.OrderNumber == number)
                 total += work.Hours;
-        return total;
+        }
     }
 
     public static Work[] Example()
