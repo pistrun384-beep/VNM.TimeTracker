@@ -12,19 +12,6 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer noticeTimer = new();
     private int noticeVersion;
-    private long dismissAt;
-
-    // Derive the display and dismissal from the same deadline, even after a busy UI frame.
-    private bool UpdateCountdown()
-    {
-        long remaining = Math.Max(0, dismissAt - Environment.TickCount64);
-        long seconds = (remaining + 999) / 1000;
-        NoticeCountdown.Text = $"0:{seconds:00}";
-        if (remaining == 0) return false;
-        noticeTimer.Interval = TimeSpan.FromMilliseconds(remaining - (seconds - 1) * 1000);
-        return true;
-    }
-
     private readonly bool isDemo;
 
     public MainWindow()
@@ -45,9 +32,11 @@ public partial class MainWindow : Window
             StorageMode.Text = "Режим PostgreSQL";
         }
         DataContext = model;
+        // WPF expresses dash lengths in units of the stroke thickness.
+        double circumference = Math.PI * (NoticeRing.Width - NoticeRing.StrokeThickness) / NoticeRing.StrokeThickness;
+        NoticeRing.StrokeDashArray = new System.Windows.Media.DoubleCollection { circumference, circumference };
         noticeTimer.Tick += (_, _) =>
         {
-            if (UpdateCountdown()) return;
             noticeTimer.Stop();
             if (!SystemParameters.ClientAreaAnimation || !Notice.IsVisible)
             {
@@ -70,11 +59,13 @@ public partial class MainWindow : Window
             if (e.PropertyName != nameof(model.Message) && e.PropertyName != nameof(model.Busy)) return;
             noticeVersion++;
             noticeTimer.Stop();
+            NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, null);
             Notice.BeginAnimation(OpacityProperty, null);
             if (model.Busy || model.Message.Length == 0) return;
             if (Notice.IsVisible) FadeInNotice();
-            dismissAt = Environment.TickCount64 + (model.SuccessNotice ? 5000 : 7000);
-            UpdateCountdown();
+            noticeTimer.Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7);
+            NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty,
+                new DoubleAnimation(0, circumference, noticeTimer.Interval));
             noticeTimer.Start();
         };
         Closing += (_, args) =>

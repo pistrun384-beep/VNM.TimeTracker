@@ -142,7 +142,7 @@ internal static class Program
                     await Layout(window);
                     CapturePanel((FrameworkElement)window.FindName("EditorCard"));
                 }
-                await Task.Delay(350);
+                await Task.Delay(2100);
                 CapturePanel((FrameworkElement)window.FindName("Notice"));
                 vm.DismissCommand.Execute(null);
                 await vm.AddCommand.ExecuteAsync(null);
@@ -150,7 +150,7 @@ internal static class Program
                 Require(!vm.HasUnsavedInput && vm.Executor == null && vm.SelectedType == null &&
                     employeeEntry.Text == "" && typeEntry.Text == "" && Text(window).Contains("Введите тип работы"),
                     "Clear selected IDs, text and draft after creation");
-                Require(vm.SuccessNotice && Text(window).Contains("0:05") && Text(window).Contains("Работа добавлена."), "Save notification");
+                Require(vm.SuccessNotice && ((FrameworkElement)window.FindName("NoticeRing")).IsVisible && Text(window).Contains("Работа добавлена."), "Save notification");
                 vm.RoleIndex = 2;
                 await vm.RoleChange;
                 await Layout(window);
@@ -207,7 +207,7 @@ internal static class Program
     {
         var list = (ListBox)window.FindName("OrderList");
         var notice = (Border)window.FindName("Notice");
-        var countdown = (TextBlock)window.FindName("NoticeCountdown");
+        var ring = (System.Windows.Shapes.Ellipse)window.FindName("NoticeRing");
         var journal = (DataGrid)window.FindName("Journal");
         Point Position(FrameworkElement element) => element.TranslatePoint(new Point(), window);
         var left = Position(list);
@@ -218,18 +218,18 @@ internal static class Program
         vm.Designation = "КД";
         await vm.CreateCommand.ExecuteAsync(null);
         await Layout(window);
-        Require(countdown.IsVisible && countdown.Text == "0:07" && vm.Message == "Этот номер уже занят." && Stable(), "Duplicate overlay");
+        Require(ring.IsVisible && ring.StrokeDashOffset < ring.StrokeDashArray[0] / 4 && vm.Message == "Этот номер уже занят." && Stable(), "Duplicate overlay");
         vm.DismissCommand.Execute(null);
         await Layout(window);
-        Require(!notice.IsVisible && !countdown.IsVisible && Stable(), "Dismiss overlay without moving form");
+        Require(!notice.IsVisible && !ring.IsVisible && Stable(), "Dismiss overlay without moving form");
         await vm.CreateCommand.ExecuteAsync(null);
         await Task.Delay(500);
         await Layout(window);
         Require(notice.IsVisible && notice.Opacity > .99 && Stable(), "Visible duplicate notice");
         await Task.Delay(2500);
-        Require(countdown.Text != "0:07" && countdown.IsVisible, "Countdown advances");
+        Require(ring.StrokeDashOffset > ring.StrokeDashArray[0] / 4 && ring.StrokeDashOffset < ring.StrokeDashArray[0] && ring.IsVisible, "Notice ring drains");
         await vm.CreateCommand.ExecuteAsync(null);
-        Require(countdown.Text == "0:07", "Repeated notice restarts countdown");
+        Require(ring.StrokeDashOffset < ring.StrokeDashArray[0] / 4, "Repeated notice refills the ring");
         await Task.Delay(4800);
         await Layout(window);
         Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(),

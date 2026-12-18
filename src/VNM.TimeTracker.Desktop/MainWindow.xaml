@@ -611,17 +611,17 @@
             </Button>
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                <StackPanel Orientation="Horizontal" Margin="0,3,0,0" Opacity="0.85"
-                            ToolTip="До закрытия уведомления">
-                    <Grid Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,5,0">
-                        <Ellipse Stroke="{Binding Foreground, ElementName=NoticeCountdown}" StrokeThickness="1.2"/>
-                        <Path Data="M6,3 L6,6 8.5,7.5" StrokeThickness="1.2" StrokeLineJoin="Round"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                              Stroke="{Binding Foreground, ElementName=NoticeCountdown}"/>
-                    </Grid>
-                    <TextBlock x:Name="NoticeCountdown" FontSize="11" Typography.NumeralAlignment="Tabular"
-                               AutomationProperties.Name="До закрытия уведомления"/>
-                </StackPanel>
+                <Grid Width="16" Height="16" HorizontalAlignment="Left" Margin="0,5,0,1"
+                      ToolTip="До закрытия уведомления">
+                    <Ellipse Stroke="{Binding BorderBrush, ElementName=Notice}" StrokeThickness="2" Opacity="0.22"/>
+                    <Ellipse x:Name="NoticeRing" Stroke="{Binding BorderBrush, ElementName=Notice}"
+                             StrokeThickness="2" RenderTransformOrigin="0.5,0.5"
+                             AutomationProperties.Name="До закрытия уведомления">
+                        <Ellipse.RenderTransform>
+                            <RotateTransform Angle="-90"/>
+                        </Ellipse.RenderTransform>
+                    </Ellipse>
+                </Grid>
             </StackPanel>
         </DockPanel>
     </Border>
