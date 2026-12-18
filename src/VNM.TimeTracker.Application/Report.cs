@@ -22,10 +22,10 @@ public static class Report
     public static Work[] Example()
     {
         var date = new DateOnly(2026, 12, 10);
-        Work Row(int id, string name, decimal hours) =>
-            new(id, name, 1, hours, "1", 1, WorkState.Completed, date, date);
-        return [Row(1, "Разработка КД на корпусную группу", 20m),
-                Row(2, "Разработка общего вида", 64m),
-                Row(3, "Передача КД в архив", 4m)];
+        Work Row(int id, string name, int typeId, decimal hours) =>
+            new(id, name, typeId, hours, "1", 1, WorkState.Completed, date, date);
+        return [Row(1, "Разработка КД на корпусную группу", 1, 20m),
+                Row(2, "Разработка общего вида", 1, 64m),
+                Row(3, "Передача КД в архив", 2, 4m)];
     }
 }

@@ -50,7 +50,7 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
     }
 
     private readonly List<Order> orders = [new("1", "КД", "Реактор", false)];
-    private readonly List<Work> works = [.. Report.Example().Select(w => w.Id == 3 ? w with { WorkTypeId = 2 } : w)];
+    private readonly List<Work> works = [.. Report.Example()];
 
     public Task<IReadOnlyList<Order>> ListAsync(UserRole role)
     {

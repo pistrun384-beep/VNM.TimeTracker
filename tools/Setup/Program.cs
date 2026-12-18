@@ -67,6 +67,8 @@ if (args[0] == "--verify")
     var saved = await reader.BuildAsync(UserRole.Economist, ["1", "2", "3"]);
     if (!orders.Any(o => o.Number == "1" && o.IsCompleted) || works.Count != 3 ||
         saved.Count != 3 || saved[0].Rows.Count != 3 || saved[0].TotalHours != 88m ||
+        !saved[0].Rows.Any(r => r.Work.Name == "Передача КД в архив" &&
+            r.WorkTypeName == "Передача в архив" && r.Work.Hours == 4m) ||
         saved[1].TotalHours != 2.5m || saved[1].Rows.Count != 1 || saved[2].Rows.Count != 0 || saved[2].TotalHours != 0m ||
         !(await reader.JournalAsync(UserRole.Manager, "2")).Any(w => w.Work.State == WorkState.Cancelled && w.Work.Hours == 1m) || saved[0].Rows.Any(r => string.IsNullOrWhiteSpace(r.EmployeeName)) ||
         employees.Count != 3 || employees.All(e => e.Role != UserRole.Engineer) ||
