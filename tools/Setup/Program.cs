@@ -4,6 +4,12 @@ using VNM.TimeTracker.Application;
 using VNM.TimeTracker.Domain;
 using VNM.TimeTracker.Infrastructure;
 
+if (args is ["--check-report", ..])
+{
+    Environment.ExitCode = ReportCheck.Run(args);
+    return;
+}
+
 if (args is ["--local"])
 {
     var user = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("VNM_CONNECTION")
