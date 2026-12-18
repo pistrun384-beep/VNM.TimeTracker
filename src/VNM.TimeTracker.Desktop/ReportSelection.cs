@@ -60,10 +60,10 @@ public partial class ReportSelection : ObservableObject
 
     partial void OnFromDateChanged(DateTime? value) => ApplyFilters();
     partial void OnToDateChanged(DateTime? value) => ApplyFilters();
-    partial void OnQueryChanged(string oldValue, string newValue)
+    partial void OnQueryChanged(string? oldValue, string newValue)
     {
         // Extending a search cannot bring back rows excluded by its prefix.
-        var prefix = oldValue.Trim();
+        var prefix = oldValue?.Trim() ?? "";
         ApplyFilters(prefix.Length > 0 && newValue.Trim().StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -125,7 +125,6 @@ public partial class ReportSelection : ObservableObject
 
     private void ReplaceChoices(OrderChoice[] next)
     {
-
         foreach (var choice in Choices)
             choice.PropertyChanged -= ChoiceChanged;
         Choices = next;
@@ -147,11 +146,7 @@ public partial class ReportSelection : ObservableObject
     [RelayCommand]
     private void ClearSelection() => SetSelection(false);
 
-    public void SelectOnly(string number)
-    {
-        ResetFilters();
-        SetSelection(true, number);
-    }
+    public void SelectOnly(string number) => SetSelection(true, number);
 
     private void SetSelection(bool value, string? onlyNumber = null)
     {
@@ -162,7 +157,9 @@ public partial class ReportSelection : ObservableObject
                 choice.IsIncluded = value && (onlyNumber == null || choice.Order.Number == onlyNumber);
         }
         finally { selectingAll = false; }
-        RefreshTotals();
+        // Drill-down clears the filters and publishes only the final selection.
+        if (onlyNumber != null && HasFilters) ResetFilters();
+        else RefreshTotals();
     }
 
     private void RefreshTotals()

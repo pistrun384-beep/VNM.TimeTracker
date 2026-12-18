@@ -537,8 +537,12 @@ internal static class Program
 
             var employeeName = summary.CompletedWorks.Single(r => r.Work.OrderNumber == "T-2").EmployeeName;
             summary.Query = employeeName;
+            updates = 0;
+            summary.SelectionChanged += CountUpdate;
             summary.SelectOnly("T-2");
-            Require(!summary.HasFilters && summary.SelectedCount == 1, "Drilldown clears filters");
+            summary.SelectionChanged -= CountUpdate;
+            Require(updates == 1 && !summary.HasFilters && summary.SelectedCount == 1 &&
+                summary.TotalHours == 2.5m, "Drilldown clears filters and publishes once");
             summary.SelectAllCommand.Execute(null);
             summary.Query = employeeName;
             Require(summary.RowCount == 1 && summary.TotalHours == 2.5m, "Employee filter");
@@ -907,11 +911,16 @@ internal static class Program
             snapshot.Single().Rows.Single().Work.Id == 2, "Widening dates keeps export immutable");
         selection.Choices.Single().IsIncluded = false;
         Require(selection.RowCount == 0 && !selection.CanExport && selection.TotalHours == 0, "Deselect recalculates");
-        var overview = new MainViewModel.DashboardSnapshot([data.Order], rows.Select(r =>
-            new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name, r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray());
+        var details = rows.Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber,
+            r.Work.Name, r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray();
+        var overview = new MainViewModel.DashboardSnapshot([data.Order], details);
         Require(overview.Latest.Select(w => w.Id).SequenceEqual(new[] { 1, 8, 7, 6, 5 }) &&
             overview.ByType.Count == 6 && overview.ByType.Last().Time == "6 ч" &&
             Math.Abs(overview.ByType.Sum(t => t.Percent) - 100) < .001, "Latest rows and remaining types");
+
+        var mixed = details.Reverse().Append(details[0] with { Id = 99, Finished = null }).ToArray();
+        var reversed = new MainViewModel.DashboardSnapshot([data.Order], mixed);
+        Require(reversed.Latest.SequenceEqual(overview.Latest), "Latest ignores input order and ranks missing dates last");
 
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".xlsx");
         try
