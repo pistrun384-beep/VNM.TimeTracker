@@ -347,6 +347,22 @@
               </ItemsControl.ItemTemplate>
              </ItemsControl>
             </ScrollViewer>
+            <Expander x:Name="CompareHours" Header="Сравнить с экспертной оценкой" Margin="0,12,0,0"
+                      Foreground="{DynamicResource Ink}" HorizontalContentAlignment="Stretch">
+             <StackPanel Margin="4,10,4,0">
+              <DockPanel>
+               <StackPanel Width="172" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource Label}" Text="Оценка, ч"/>
+                <TextBox x:Name="EstimateHours" AutomationProperties.Name="Экспертная оценка в часах"
+                         IsEnabled="{Binding CanCompare}" Text="{Binding Estimate, UpdateSourceTrigger=PropertyChanged}"/>
+               </StackPanel>
+               <TextBlock x:Name="ComparisonResult" VerticalAlignment="Center" FontWeight="SemiBold"
+                          TextWrapping="Wrap" Text="{Binding ComparisonText}"/>
+              </DockPanel>
+              <TextBlock Foreground="{DynamicResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"
+                         Text="Учтены завершённые работы. Отклонение = факт − оценка. Оценка временная и не входит в выгрузку."/>
+             </StackPanel>
+            </Expander>
            </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">

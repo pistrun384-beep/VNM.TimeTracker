@@ -174,6 +174,31 @@ internal static partial class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 88m && vm.Summary.SelectedCount == 1, "Order drilldown");
                 Require(vm.Dashboard.CompletedCount == 4 && vm.Dashboard.Hours == "90,5 ч", "Independent overview");
+                var panel = (Expander)window.FindName("CompareHours");
+                panel.IsExpanded = true;
+                await Layout(window);
+                var estimate = (TextBox)window.FindName("EstimateHours");
+                var result = (TextBlock)window.FindName("ComparisonResult");
+                estimate.Text = "100";
+                await Layout(window);
+                Require(estimate.IsEnabled && result.Text.Contains("-12 ч (-12 %)"), "Estimate 100, actual 88");
+                foreach (var invalid in new[] { "0", "-1", "1,", "1.012", "abc" })
+                {
+                    vm.Summary.Estimate = invalid;
+                    Require(vm.Summary.ComparisonText.Contains("Введите"), "Invalid estimate");
+                }
+                vm.Summary.Estimate = "80,00";
+                Require(vm.Summary.ComparisonText.Contains("+8 ч (+10 %)"), "Over estimate");
+                vm.Summary.Estimate = "88.00";
+                Require(vm.Summary.ComparisonText.Contains("0 ч (0 %)"), "Exact estimate");
+                vm.Summary.Query = "КД";
+                Require(!vm.Summary.CanCompare && vm.Summary.Estimate == "", "Filtered totals cannot replace actuals");
+                vm.Summary.ResetFiltersCommand.Execute(null);
+                vm.Summary.Estimate = "100";
+                vm.Summary.SelectAllCommand.Execute(null);
+                Require(!vm.Summary.CanCompare && vm.Summary.Estimate == "" && vm.Summary.TotalHours == 90.5m,
+                    "No cross-order estimate, unchanged totals");
+                panel.IsExpanded = false;
                 vm.RoleIndex = 0;
                 await vm.RoleChange;
                 vm.Number = "T-EDITOR";
