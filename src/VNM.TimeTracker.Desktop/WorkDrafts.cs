@@ -10,12 +10,12 @@ public partial class MainViewModel
     private sealed record WorkDraft(string Name, string Hours, int State, DateTime? Start,
         DateTime? End, int? EmployeeId, int? TypeId, DateTime DefaultDay,
         string EmployeeText, string TypeText, string? Department, Work? Original, WorkDraft? Creation,
-        IReadOnlyList<Employee>? People, IReadOnlyList<WorkType>? Kinds)
-    {
-        public bool HasInput => Original != null || Name.Length > 0 || Hours.Length > 0 ||
-            State != (int)WorkState.Completed || Start != DefaultDay || End != DefaultDay ||
-            Department != null || EmployeeText.Length > 0 || TypeText.Length > 0;
-    }
+        IReadOnlyList<Employee>? People, IReadOnlyList<WorkType>? Kinds);
+
+    // Test the live fields before allocating a draft. Only non-empty drafts enter the dictionary.
+    private bool HasWorkInput => Editing || TaskName.Length > 0 || Hours.Length > 0 ||
+        StateIndex != (int)WorkState.Completed || Started != editorDay || Finished != editorDay ||
+        Department != null || EmployeeText.Length > 0 || TypeText.Length > 0;
 
     private readonly Dictionary<string, WorkDraft> drafts = new();
     private string? retryNumber;
@@ -122,11 +122,13 @@ public partial class MainViewModel
 
     public bool HasUnsavedInput => (!Manager && (orderDraft.Number.Length > 0 ||
         orderDraft.Designation.Length > 0 || orderDraft.Title.Length > 0)) || Number.Length > 0 || Designation.Length > 0 || Title.Length > 0 ||
-        (Engineer && Ready && Selected != null && CurrentDraft().HasInput) || drafts.Values.Any(d => d.HasInput);
+        (Engineer && Ready && Selected != null && HasWorkInput) || drafts.Count != 0;
 
     private void RememberDraft(Order? order)
     {
-        if (Engineer && order != null) drafts[order.Number] = CurrentDraft();
+        if (!Engineer || order == null) return;
+        if (HasWorkInput) drafts[order.Number] = CurrentDraft();
+        else drafts.Remove(order.Number);
     }
 
     private void Restore(WorkDraft draft)
@@ -159,7 +161,7 @@ public partial class MainViewModel
             return;
         }
 
-        ResetWork();
+        if (HasWorkInput || editorDay != DateTime.Today) ResetWork();
     }
 
     [RelayCommand]
@@ -169,7 +171,7 @@ public partial class MainViewModel
         var work = journal.SingleOrDefault(r => r.Work.Id == id)?.Work;
         if (work == null || work.OrderNumber != Selected?.Number ||
             work.State is not (WorkState.InProgress or WorkState.Paused)) return;
-        creation = CurrentDraft();
+        creation = HasWorkInput ? CurrentDraft() : null;
         OriginalWork = work;
         TaskName = work.Name;
         Hours = work.Hours.ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
@@ -185,8 +187,9 @@ public partial class MainViewModel
     [RelayCommand]
     private void CancelEdit()
     {
-        if (Busy || !Engineer || creation == null) return;
-        Restore(creation);
+        if (Busy || !Engineer || !Editing) return;
+        if (creation != null) Restore(creation);
+        else ResetWork();
         Message = "";
         UpdateJournal();
     }

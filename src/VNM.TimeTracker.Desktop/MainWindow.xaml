@@ -102,6 +102,7 @@
           </StackPanel>
           <Grid>
            <ListBox x:Name="OrderList" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" ItemsSource="{Binding VisibleOrders}" BorderThickness="0"
+                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                     SelectedItem="{Binding HighlightedOrder, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Заказы">
             <ListBox.ItemContainerStyle>
