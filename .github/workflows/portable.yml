@@ -60,8 +60,11 @@ jobs:
                       $p.Refresh()
                       if ($p.HasExited -or $timer.Elapsed.TotalSeconds -gt 40) { throw 'Window not available' }
                   } until ($p.MainWindowHandle -ne 0 -and $p.Responding)
-                  if ($p.MainWindowTitle -notlike 'Волгограднефтемаш*') { throw "Unexpected window: $($p.MainWindowTitle)" }
                   $root = Join-Path $env:LOCALAPPDATA 'VNM.TimeTracker/portable'
+                  if ($p.MainWindowTitle -notlike 'Волгограднефтемаш*') {
+                      Get-Content "$env:TEMP/vnm-startup.txt","$root/initdb.log","$root/postgres.log" -Tail 15 -ErrorAction SilentlyContinue
+                      throw "Unexpected window: $($p.MainWindowTitle)"
+                  }
                   $pidFile = Join-Path $root 'data/postmaster.pid'
                   $port = (Get-Content $pidFile)[3]
                   $key = [Security.Cryptography.ProtectedData]::Unprotect(

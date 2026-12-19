@@ -112,20 +112,25 @@ internal sealed class LocalPostgres : IDisposable
     {
         var info = new ProcessStartInfo(Path.Combine(bin, name + ".exe"))
         {
-            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = bin
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = bin,
+            RedirectStandardError = name == "initdb"
         };
         foreach (var arg in args) info.ArgumentList.Add(arg);
         foreach (var variable in info.Environment.Keys.Where(k =>
             k.StartsWith("PG", StringComparison.OrdinalIgnoreCase) || k == "VNM_CONNECTION").ToArray())
             info.Environment.Remove(variable);
         using var process = Process.Start(info) ?? throw new IOException(name);
+        var details = info.RedirectStandardError ? process.StandardError.ReadToEndAsync() : null;
         if (!process.WaitForExit(60000))
         {
             process.Kill(true);
             throw new IOException(name + " timed out");
         }
         if (process.ExitCode != 0 && !(args[^1] == "status" && process.ExitCode == 3))
+        {
+            if (details != null) File.WriteAllText(Path.Combine(root, "initdb.log"), details.GetAwaiter().GetResult());
             throw new IOException(name + " failed: " + process.ExitCode);
+        }
         return process.ExitCode;
     }
 
