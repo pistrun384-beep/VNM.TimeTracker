@@ -58,12 +58,14 @@ public partial class MainViewModel : ObservableObject
     public UserRole Role => (UserRole)RoleIndex;
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
+    private const string DepartmentHint = "Для нового исполнителя выберите подразделение.";
     public string DirectoryHint => People != null ? "Выберите исполнителя по подразделению и ID."
         : Kinds != null ? "Выберите тип работы по ID."
+        : NeedsDepartment ? DepartmentHint
         : string.IsNullOrWhiteSpace(EmployeeText) ? "Можно выбрать исполнителя и тип из списков справа."
         : "Введите данные или выберите их из списков. У каждого заказа свой черновик.";
 
-    private bool Assigned => People == null && Kinds == null &&
+    private bool Assigned => People == null && Kinds == null && !NeedsDepartment &&
         !string.IsNullOrWhiteSpace(EmployeeText) && !string.IsNullOrWhiteSpace(TypeText);
     public bool CanAdd => Editable && Engineer && Assigned &&
         !string.IsNullOrWhiteSpace(TaskName) && !string.IsNullOrWhiteSpace(Hours) &&
@@ -136,6 +138,8 @@ public partial class MainViewModel : ObservableObject
         VisibleOrders = Items.Where(o =>
             (OrderFilter == 0 || (OrderFilter == 2) == o.IsCompleted) &&
             (Match(o.Number) || Match(o.Designation) || Match(o.Name))).ToArray();
+        if (HighlightedOrder == null) Confirming = false;
+        OnPropertyChanged(nameof(CanConfirmClose));
         OnPropertyChanged(nameof(OrderCount));
         OnPropertyChanged(nameof(HighlightedOrder));
     }
@@ -163,6 +167,7 @@ public partial class MainViewModel : ObservableObject
         _ => "В выбранных заказах ещё нет завершённых работ"
     } : "Нет работ для отображения";
     public ReportSelection Summary { get; } = new();
+    public bool CanConfirmClose => Manager && Editable && HighlightedOrder != null;
     public bool Editable => Ready && journalReady && Selected is { IsCompleted: false };
     public bool NeedsEnd => StateIndex is (int)WorkState.Completed or (int)WorkState.Cancelled;
     public string Heading => RoleIndex switch
@@ -202,6 +207,7 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(JournalTitle));
         OnPropertyChanged(nameof(Heading));
         OnPropertyChanged(nameof(Editable));
+        OnPropertyChanged(nameof(CanConfirmClose));
         UpdateAssignment();
         OnPropertyChanged(nameof(HighlightedOrder));
         OnPropertyChanged(nameof(CurrentOrder));
@@ -372,6 +378,7 @@ public partial class MainViewModel : ObservableObject
         journalLoading = false;
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(Editable));
+        OnPropertyChanged(nameof(CanConfirmClose));
         OnPropertyChanged(nameof(CanAdd));
         OnPropertyChanged(nameof(Total));
         UpdateJournal();
@@ -596,7 +603,7 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Confirm() => Confirming = AllowCommand(Operation.Close) && Editable && !Busy;
+    private void Confirm() => Confirming = AllowCommand(Operation.Close) && CanConfirmClose && !Busy;
 
     [RelayCommand]
     private void Cancel() => Confirming = false;
@@ -604,7 +611,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task CloseAsync()
     {
-        if (!AllowCommand(Operation.Close) || Busy || !Editable || !Confirming || Selected is not { } order) return;
+        if (!AllowCommand(Operation.Close) || Busy || !Confirming || !CanConfirmClose || Selected is not { } order) return;
         await RunAsync(order.Number, () => orders.CompleteAsync(Role, order.Number), "Заказ закрыт.");
     }
 
@@ -637,7 +644,7 @@ public partial class MainViewModel : ObservableObject
         if (!Assigned)
         {
             SuccessNotice = false;
-            Message = "Выберите исполнителя и тип работы.";
+            Message = NeedsDepartment ? DepartmentHint : "Выберите исполнителя и тип работы.";
             return;
         }
         var original = OriginalWork;

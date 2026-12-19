@@ -13,6 +13,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer noticeTimer = new();
     private int noticeVersion;
     private readonly bool isDemo;
+    private bool exporting;
+    private bool closeAfterExport;
 
     public MainWindow()
     {
@@ -70,6 +72,14 @@ public partial class MainWindow : Window
         };
         Closing += (_, args) =>
         {
+            // The writer still needs this dispatcher for the final permission check and replacement.
+            if (exporting)
+            {
+                args.Cancel = true;
+                closeAfterExport = true;
+                model.SyncLabel = "Окно закроется после сохранения отчёта…";
+                return;
+            }
             if (model.HasUnsavedInput)
                 args.Cancel = MessageBox.Show(this,
                     "В форме заказа или журнале остались черновики. Закрыть окно без сохранения?",
@@ -101,6 +111,7 @@ public partial class MainWindow : Window
 
     internal async Task SaveReportAsync(MainViewModel model, string path, long version)
     {
+        if (exporting || model.Busy || !model.CanExport(version)) return;
         var role = model.Role;
         model.SuccessNotice = false;
         model.Message = "";
@@ -112,10 +123,13 @@ public partial class MainWindow : Window
 
         var orders = model.Summary.Snapshot();
         var caption = model.Summary.FilterLabel;
+        var previousLabel = model.SyncLabel;
+        bool committed = false;
+        exporting = true;
         model.Busy = true;
+        model.SyncLabel = "Сохранение отчёта…";
         try
         {
-            bool committed = false;
             await Task.Run(() => ReportWorkbook.Save(role, path, orders, caption, isDemo,
                 commit => Dispatcher.Invoke(() =>
                 {
@@ -139,7 +153,18 @@ public partial class MainWindow : Window
             if (model.RoleVersion != version) return;
             model.Message = "Не удалось записать отчёт. Закройте файл или выберите другую папку.";
         }
-        finally { if (model.RoleVersion == version) model.Busy = false; }
+        finally
+        {
+            bool close = closeAfterExport && committed && model.RoleVersion == version;
+            exporting = closeAfterExport = false;
+            if (model.RoleVersion == version)
+            {
+                model.SyncLabel = previousLabel;
+                model.Busy = false;
+            }
+            // On failure or a revoked export keep the window open. Never consume a draft prompt.
+            if (close) Close();
+        }
     }
 
     private void ToggleTheme(object sender, RoutedEventArgs e)

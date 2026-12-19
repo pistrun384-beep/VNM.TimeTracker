@@ -627,7 +627,12 @@ internal static partial class Program
             : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
                 .Rows.Select(r => r.Work).ToArray()));
         public Task CreateAsync(UserRole role, Order order) => PendingWrite ?? throw new NotSupportedException();
-        public Task CompleteAsync(UserRole role, string number) => throw new NotSupportedException();
+        public List<string> Closed { get; } = new();
+        public Task CompleteAsync(UserRole role, string number)
+        {
+            Closed.Add(number);
+            return Task.CompletedTask;
+        }
         public Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role) =>
             Task.FromResult<IReadOnlyList<string>>(["Отдел А", "Отдел Б"]);
         public bool Ambiguous { get; set; }
