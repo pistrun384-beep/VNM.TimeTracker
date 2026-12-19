@@ -1,7 +1,7 @@
 name: Portable Windows
 on:
   push:
-    branches: [main, develop, feature/backend-combined-qa]
+    branches: [main, develop, feature/backend-combined-qa, feature/desktop-combined-qa]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -27,3 +27,42 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 6
+  verify-download:
+    runs-on: windows-latest
+    needs: package
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: VNM.TimeTracker-win-x64-*
+          path: ${{ runner.temp }}/ВНМ проверка
+          merge-multiple: true
+      - name: Verify downloaded build twice on a separate runner without checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:RUNNER_TEMP 'ВНМ проверка'
+          $exe = Join-Path $folder 'VNM.TimeTracker.Desktop.exe'
+          $version = "1.0.$env:GITHUB_RUN_NUMBER"
+          $info = Get-Content -LiteralPath (Join-Path $folder 'VERSION.txt')
+          if ($info[0] -ne "VNM.TimeTracker $version" -or $info[1] -ne "Commit $env:GITHUB_SHA") { throw 'Incorrect VERSION.txt' }
+          if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne "$version+$env:GITHUB_SHA") { throw 'Incorrect binary' }
+          if (!(Test-Path -LiteralPath (Join-Path $folder 'START.txt'))) { throw 'Missing START.txt' }
+          Remove-Item Env:VNM_CONNECTION -ErrorAction SilentlyContinue
+          $env:DOTNET_MULTILEVEL_LOOKUP = '0'
+          foreach ($i in 1,2) {
+              $p = Start-Process -FilePath $exe -WorkingDirectory $folder -PassThru
+              try {
+                  $timer = [Diagnostics.Stopwatch]::StartNew()
+                  do {
+                      Start-Sleep -Milliseconds 300
+                      $p.Refresh()
+                      if ($p.HasExited -or $timer.Elapsed.TotalSeconds -gt 40) { throw 'Window not available' }
+                  } until ($p.MainWindowHandle -ne 0 -and $p.Responding)
+                  if (!$p.CloseMainWindow() -or !$p.WaitForExit(10000) -or $p.ExitCode -ne 0) { throw 'Failed to close' }
+                  Write-Host "OK downloaded EXE launch $i and normal exit, $version+$env:GITHUB_SHA"
+              } finally {
+                  if (!$p.HasExited) { $p.Kill() }
+                  $p.Dispose()
+              }
+          }

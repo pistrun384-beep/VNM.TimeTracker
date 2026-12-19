@@ -472,6 +472,12 @@
              <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="Подразделение нового исполнителя"/>
              <ComboBox x:Name="DepartmentList" ItemsSource="{Binding Departments}" SelectedItem="{Binding Department}" AutomationProperties.Name="Подразделение"/>
             </DockPanel>
+            <CheckBox x:Name="ConfirmNewEmployeeBox" Margin="0,0,0,10"
+                      Visibility="{Binding ShowEmployeeConfirmation, Converter={StaticResource Visible}}"
+                      IsChecked="{Binding ConfirmNewEmployee, Mode=TwoWay}"
+                      AutomationProperties.Name="Создать тёзку в выбранном подразделении">
+             <TextBlock Margin="6,0,0,0" TextWrapping="Wrap" Text="Создать нового сотрудника с таким ФИО в выбранном подразделении"/>
+            </CheckBox>
             <DockPanel Margin="0,0,0,10">
              <StackPanel DockPanel.Dock="Right" Width="150"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Часы"/><TextBox Text="{Binding Hours, UpdateSourceTrigger=PropertyChanged}"/></StackPanel></StackPanel>
              <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
