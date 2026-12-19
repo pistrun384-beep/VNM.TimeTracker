@@ -9,6 +9,9 @@ function Invoke-Checked([string]$program, [string[]]$parameters) {
     & $program @parameters
     if ($LASTEXITCODE) { throw "$program failed" }
 }
+# Print per-operation allocation measurements for the two in-memory paths.
+Invoke-Checked dotnet @('test','tests/VNM.TimeTracker.PostgresTests','-c','Release',
+    '--filter','FullyQualifiedName~BackendAllocationTests','--logger','console;verbosity=detailed')
 Invoke-Checked initdb @('-D',$cluster,'-U','postgres','-A','trust','-E','UTF8','--locale=C')
 # Require the generated application password even on this disposable cluster.
 $hba = Join-Path $cluster 'pg_hba.conf'

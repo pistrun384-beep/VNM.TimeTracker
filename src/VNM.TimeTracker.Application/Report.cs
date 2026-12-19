@@ -15,9 +15,32 @@ public interface IWorkService
 
 public static class Report
 {
-    public static decimal Total(IEnumerable<Work> works, string number) =>
-        works.Where(w => w.OrderNumber == number && w.State == WorkState.Completed)
-             .Sum(w => w.Hours);
+    private static bool Counts(Work work, string number) =>
+        work.State == WorkState.Completed && work.OrderNumber == number;
+
+    public static decimal Total(IEnumerable<Work> works, string number)
+    {
+        if (works is not Work[] rows)
+            return works.Where(w => Counts(w, number)).Sum(w => w.Hours);
+
+        decimal total = 0;
+        foreach (var work in rows)
+            if (Counts(work, number)) total += work.Hours;
+        return total;
+    }
+
+    // Consume the journal directly, without projecting it to an intermediate sequence.
+    public static decimal JournalTotal(IReadOnlyList<ReportRow> rows, string number)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        decimal total = 0;
+        for (int i = 0, count = rows.Count; i < count; i++)
+        {
+            var work = rows[i].Work;
+            if (Counts(work, number)) total += work.Hours;
+        }
+        return total;
+    }
 
     public static Work[] Example()
     {
