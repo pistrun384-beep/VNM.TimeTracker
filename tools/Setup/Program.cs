@@ -89,18 +89,19 @@ if ((await ((IEmployeeService)service).ListAsync()).Count < 3 || (await ((IWorkT
     throw new InvalidOperationException("Check seed data.");
 if (args[0] == "--test")
 {
-    await service.CreateAsync(UserRole.Manager, new("1", "КД", "Реактор", false));
+    var example = Report.Example();
+    await service.CreateAsync(UserRole.Manager, Report.ExampleOrder);
     await service.CreateAsync(UserRole.Manager, new("2", "КД", "Другой", false));
-    foreach (var row in Report.Example()) await service.AddAsync(UserRole.Engineer, row with { Id = 0 });
+    foreach (var row in example) await service.AddAsync(UserRole.Engineer, row with { Id = 0 });
     await service.CreateAsync(UserRole.Manager, new("3", "КД", "Пустой", false));
-    var second = Report.Example()[0] with { Id = 0, OrderNumber = "2", Hours = 2.5m };
+    var second = example[0] with { Id = 0, OrderNumber = "2", Hours = 2.5m };
     await service.AddAsync(UserRole.Engineer, second);
     await service.AddAsync(UserRole.Engineer, second with { Id = 0, State = WorkState.Cancelled, Hours = 1m });
     await service.CompleteAsync(UserRole.Manager, "1");
     var rejected = false;
-    try { await service.AddAsync(UserRole.Engineer, Report.Example()[0] with { Id = 0 }); }
+    try { await service.AddAsync(UserRole.Engineer, example[0] with { Id = 0 }); }
     catch (InvalidOperationException) { rejected = true; }
-    var report = await new PostgresServices().BuildAsync(UserRole.Economist, ["1", "2", "1"]);
+    var report = await service.BuildAsync(UserRole.Economist, ["1", "2", "1"]);
     if (!rejected || report.Count != 2 || report[0].Rows.Count != 3 ||
         report[0].TotalHours != 88m || report[1].TotalHours != 2.5m)
         throw new InvalidOperationException("Acceptance failed.");
