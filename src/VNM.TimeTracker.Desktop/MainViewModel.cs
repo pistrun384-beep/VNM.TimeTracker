@@ -590,11 +590,16 @@ public partial class MainViewModel : ObservableObject
         {
             DiagnosticsLog.Write(save == null ? "Refresh" : "SaveOrReload", error);
             if (epoch != roleVersion) return false;
-            var transient = error is Npgsql.NpgsqlException { IsTransient: true } or TimeoutException;
+            // EF may wrap provider errors in InvalidOperationException.
+            var cause = error;
+            while (cause is not Npgsql.NpgsqlException && cause.InnerException is { } inner)
+                cause = inner;
+            var transient = cause is Npgsql.NpgsqlException { IsTransient: true } or TimeoutException
+                or System.Net.Sockets.SocketException;
             if (error is UnauthorizedAccessException) failure = Denied;
             else if (save == null)
             {
-                failure = error switch
+                failure = cause switch
                 {
                     Npgsql.PostgresException { SqlState: "28P01" or "28000" } =>
                         "Сервер отклонил вход. Проверьте пользователя и локальный ключ.",
