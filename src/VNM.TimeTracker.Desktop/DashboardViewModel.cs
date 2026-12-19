@@ -56,21 +56,46 @@ public partial class MainViewModel
         public IReadOnlyList<HourShare> ByType { get; }
         public IReadOnlyList<OverviewWork> Latest { get; }
 
+        private const int LatestLimit = 5;
+
+        // Only five rows are displayed. Keep them ordered by finish date, then by ID.
+        private static void IncludeLatest(List<OverviewWork> latest, OverviewWork row)
+        {
+            int index = 0;
+            while (index < latest.Count)
+            {
+                var other = latest[index];
+                int date = Nullable.Compare(row.Finished, other.Finished);
+                if (date > 0 || (date == 0 && row.Id > other.Id)) break;
+                index++;
+            }
+            if (index == LatestLimit) return;
+            if (latest.Count == LatestLimit) latest.RemoveAt(LatestLimit - 1);
+            latest.Insert(index, row);
+        }
+
         public DashboardSnapshot(Order[] orders, IReadOnlyList<OverviewWork> rows)
         {
             Closed = orders.Count(o => o.IsCompleted);
             Open = orders.Length - Closed;
             CompletedCount = rows.Count;
-            var grouped = rows.ToLookup(w => w.OrderNumber);
-            var reports = orders.Select(o => new OrderHours(o, grouped[o.Number].Sum(w => w.Hours)));
-            var total = rows.Sum(w => w.Hours);
+            var byOrder = new Dictionary<string, decimal>();
+            var byType = new Dictionary<string, decimal>();
+            var latest = new List<OverviewWork>(LatestLimit);
+            decimal total = 0;
+            foreach (var row in rows)
+            {
+                total += row.Hours;
+                byOrder[row.OrderNumber] = byOrder.GetValueOrDefault(row.OrderNumber) + row.Hours;
+                byType[row.WorkTypeName] = byType.GetValueOrDefault(row.WorkTypeName) + row.Hours;
+                IncludeLatest(latest, row);
+            }
             Hours = Format(total);
-            TopOrders = reports.OrderByDescending(r => r.TotalHours).ThenBy(r => r.Order.Number)
+            TopOrders = orders.Select(o => new OrderHours(o, byOrder.GetValueOrDefault(o.Number)))
+                .OrderByDescending(r => r.TotalHours).ThenBy(r => r.Order.Number)
                 .Take(5).ToArray();
-            Latest = rows.OrderByDescending(r => r.Finished).ThenByDescending(r => r.Id)
-                .Take(5).ToArray();
-            var groups = rows.GroupBy(r => r.WorkTypeName)
-                .Select(g => (Name: g.Key, Hours: g.Sum(r => r.Hours)))
+            Latest = latest;
+            var groups = byType.Select(pair => (Name: pair.Key, Hours: pair.Value))
                 .OrderByDescending(g => g.Hours).ThenBy(g => g.Name).ToArray();
             var bars = groups.Take(5).Select(g => Share(g.Name, g.Hours)).ToList();
             if (groups.Length > 5)

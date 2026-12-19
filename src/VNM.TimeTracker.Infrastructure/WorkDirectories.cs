@@ -27,21 +27,35 @@ internal static class WorkDirectories
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(861240, 1)");
         if (input.EmployeeName is { } employee)
         {
-            var people = await db.Set<Employee>().AsNoTracking().OrderBy(e => e.Id).ToListAsync();
-            var matches = people.Where(e => Same(e.FullName, employee) &&
-                (input.Department == null || input.Department == e.DepartmentName)).ToArray();
-            var eligible = matches.Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
-            if (eligible.Length > 1) throw new EmployeeChoiceRequired(eligible);
-            if (eligible.Length == 1) work = work with { EmployeeId = eligible[0].Id };
+            var name = Clean(employee);
+            var people = db.Set<Employee>().AsNoTracking();
+            if (input.Department != null)
+                people = people.Where(e => e.DepartmentName == input.Department);
+            var eligible = new List<Employee>();
+            bool matched = false;
+            await foreach (var person in people.OrderBy(e => e.Id).AsAsyncEnumerable())
+            {
+                if (!string.Equals(Clean(person.FullName), name, StringComparison.OrdinalIgnoreCase)) continue;
+                matched = true;
+                if (person.IsActive && person.Role == UserRole.Engineer) eligible.Add(person);
+            }
+            if (eligible.Count > 1) throw new EmployeeChoiceRequired(eligible);
+            if (eligible.Count == 1) work = work with { EmployeeId = eligible[0].Id };
             else
             {
-                if (matches.Length > 0)
+                if (matched)
                     throw new ArgumentException("Совпадение с неактивным сотрудником или другой ролью.");
-                var departments = await db.Set<Department>().Select(d => d.Name).ToListAsync();
-                var department = input.Department ?? (departments.Count == 1 ? departments[0] : null);
-                if (department is null || !departments.Contains(department))
+                var departments = db.Set<Department>().Select(d => d.Name);
+                var department = input.Department;
+                if (department == null)
+                {
+                    var options = await departments.Take(2).ToListAsync();
+                    if (options.Count == 1) department = options[0];
+                }
+                else if (!await departments.ContainsAsync(department)) department = null;
+                if (department == null)
                     throw new ArgumentException("Выберите существующее подразделение исполнителя.");
-                var created = new Employee(0, Clean(employee), "Инженер", department, UserRole.Engineer, true);
+                var created = new Employee(0, name, "Инженер", department, UserRole.Engineer, true);
                 db.Add(created);
                 await db.SaveChangesAsync();
                 work = work with { EmployeeId = created.Id };
@@ -50,14 +64,17 @@ internal static class WorkDirectories
 
         if (input.TypeName is { } type)
         {
-            var types = await db.Set<WorkType>().AsNoTracking().ToListAsync();
-            var matches = types.Where(t => Same(t.Name, type)).ToArray();
-            if (matches.Length > 1)
+            var name = Clean(type);
+            var matches = new List<WorkType>();
+            await foreach (var item in db.Set<WorkType>().AsNoTracking().AsAsyncEnumerable())
+                if (string.Equals(Clean(item.Name), name, StringComparison.OrdinalIgnoreCase))
+                    matches.Add(item);
+            if (matches.Count > 1)
                 throw new WorkTypeChoiceRequired(matches);
             var selected = matches.SingleOrDefault();
             if (selected is null)
             {
-                selected = new WorkType(0, Clean(type));
+                selected = new WorkType(0, name);
                 db.Add(selected);
                 await db.SaveChangesAsync();
             }

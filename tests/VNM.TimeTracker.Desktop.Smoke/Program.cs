@@ -531,13 +531,18 @@ internal static class Program
             await CheckRecovery(summary.Snapshot(), path);
             await CheckEditor(summary.Snapshot());
             await CheckSearch(window, summary.Snapshot()[0]);
+            CheckReportEdges(summary.Snapshot()[0]);
             await CheckConcurrentOverview(summary.Snapshot());
             await CheckNavigation(window, summary.Snapshot());
 
             var employeeName = summary.CompletedWorks.Single(r => r.Work.OrderNumber == "T-2").EmployeeName;
             summary.Query = employeeName;
+            updates = 0;
+            summary.SelectionChanged += CountUpdate;
             summary.SelectOnly("T-2");
-            Require(!summary.HasFilters && summary.SelectedCount == 1, "Drilldown clears filters");
+            summary.SelectionChanged -= CountUpdate;
+            Require(updates == 1 && !summary.HasFilters && summary.SelectedCount == 1 &&
+                summary.TotalHours == 2.5m, "Drilldown clears filters and publishes once");
             summary.SelectAllCommand.Execute(null);
             summary.Query = employeeName;
             Require(summary.RowCount == 1 && summary.TotalHours == 2.5m, "Employee filter");
@@ -879,6 +884,80 @@ internal static class Program
         }
     }
 
+    private static void CheckReportEdges(OrderReport report)
+    {
+        var selection = new ReportSelection();
+        var sample = report.Rows.First();
+        var day = new DateOnly(2026, 12, 10);
+        var rows = Enumerable.Range(1, 8).Select(id => sample with
+        {
+            Work = sample.Work with { Id = id, Name = $"Этап {id}", Started = day,
+                Finished = id == 1 ? day.AddDays(1) : day, Hours = id },
+            WorkTypeName = $"Вид {id}"
+        }).ToArray();
+        var data = report with { Rows = rows, TotalHours = 36m };
+        selection.Load([data]);
+        selection.Query = "этап";
+        selection.Query = " ЭТАП 2 ";
+        Require(selection.RowCount == 1 && selection.TotalHours == 2m, "Narrowed query");
+        var snapshot = selection.Snapshot();
+        selection.Query = "этап";
+        Require(selection.RowCount == 8 && selection.TotalHours == 36m, "Backspace widens search");
+        selection.ToDate = day.ToDateTime(TimeOnly.MinValue);
+        selection.Query = "этап 1";
+        Require(selection.RowCount == 0, "Date excludes matching text");
+        selection.ToDate = null;
+        Require(selection.TotalHours == 1 && snapshot.Single().TotalHours == 2m &&
+            snapshot.Single().Rows.Single().Work.Id == 2, "Widening dates keeps export immutable");
+        selection.Choices.Single().IsIncluded = false;
+        Require(selection.RowCount == 0 && !selection.CanExport && selection.TotalHours == 0, "Deselect recalculates");
+        var labels = rows.Select((r, i) => r with
+        {
+            EmployeeName = i == 0 ? "Группа" : "Иванов",
+            DepartmentName = i == 2 ? "Группа" : "КБ",
+            WorkTypeName = i == 4 || i == 5 ? "Группа" : "Проект"
+        }).ToArray();
+        selection.Load([data with { Rows = labels }]);
+        selection.SelectAllCommand.Execute(null);
+        selection.Query = "группа";
+        Require(selection.CompletedWorks.Select(r => r.Work.Id).SequenceEqual(new[] { 1, 3, 5, 6 }),
+            "Repeated labels and changes in employee, department and type");
+        selection.Query = "группа А";
+        Require(selection.Choices.Single().Completed.Count == 0, "Label result expires when query changes");
+
+        var details = rows.Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber,
+            r.Work.Name, r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray();
+        var overview = new MainViewModel.DashboardSnapshot([data.Order], details);
+        Require(overview.Latest.Select(w => w.Id).SequenceEqual(new[] { 1, 8, 7, 6, 5 }) &&
+            overview.ByType.Count == 6 && overview.ByType.Last().Time == "6 ч" &&
+            Math.Abs(overview.ByType.Sum(t => t.Percent) - 100) < .001, "Latest rows and remaining types");
+
+        var mixed = details.Reverse().Append(details[0] with { Id = 99, Finished = null }).ToArray();
+        var reversed = new MainViewModel.DashboardSnapshot([data.Order], mixed);
+        Require(reversed.Latest.SequenceEqual(overview.Latest), "Latest ignores input order and ranks missing dates last");
+
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".xlsx");
+        try
+        {
+            const string text = " =1+1 <КД> & проверка ";
+            ReportWorkbook.Save(UserRole.Economist, path, [data], text, false);
+            CheckWorkbook(path, 1, 8, 36m, false, text);
+            var original = File.ReadAllBytes(path);
+            foreach (string invalid in new[] { "тест\u0001", new string('я', 32768) })
+            {
+                try
+                {
+                    ReportWorkbook.Save(UserRole.Economist, path, [data], invalid, false);
+                    throw new Exception("Invalid XLSX cell accepted");
+                }
+                catch (InvalidDataException) { }
+                Require(File.ReadAllBytes(path).SequenceEqual(original), "Rejected XLSX preserves previous file");
+            }
+        }
+        finally { File.Delete(path); }
+        Console.WriteLine("OK: filter widening, stable snapshot, overview ranking, XLSX escaping and failed replacement.");
+    }
+
     private static async Task CheckConcurrentOverview(OrderReport[] data)
     {
         var first = data.Single(r => r.Order.Number == "1").Order;
@@ -1157,6 +1236,7 @@ internal static class Program
         var service = new TestServices([large]);
         var model = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 2 };
         await model.RefreshCommand.ExecuteAsync(null);
+        CheckReportCosts(model, large);
         var grid = (DataGrid)window.FindName("Journal");
         try
         {
@@ -1204,6 +1284,58 @@ internal static class Program
             Console.WriteLine("OK: WPF grid, 50000 rows, scroll, filter and reset.");
         }
         finally { grid.ClearValue(FrameworkElement.DataContextProperty); }
+    }
+
+    // Compare identical inputs on Windows CI. Timings are diagnostic, not pass/fail thresholds.
+    private static void CheckReportCosts(MainViewModel model, OrderReport large)
+    {
+        static void Measure(string name, Action action)
+        {
+            action();
+            var timer = new System.Diagnostics.Stopwatch();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            timer.Start();
+            for (int i = 0; i < 3; i++) action();
+            timer.Stop();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Console.WriteLine($"PERF {name}: {timer.Elapsed.TotalMilliseconds / 3:F1} ms, {bytes / 3} bytes per run");
+        }
+
+        var rows = large.Rows.Select(r => new OverviewWork(r.Work.Id, r.Work.OrderNumber, r.Work.Name,
+            r.Work.Finished, r.Work.Hours, r.WorkTypeName)).ToArray();
+        Measure("overview-50000", () =>
+        {
+            var dashboard = new MainViewModel.DashboardSnapshot([large.Order], rows);
+            Require(dashboard.TopOrders.Single().TotalHours == large.TotalHours &&
+                dashboard.Latest.First().Id == 50000, "Large overview totals and latest");
+        });
+        Measure("journal-source-50000", () =>
+        {
+            var items = model.Rows.ToArray();
+            Require(items.Length == 50000, "Journal source size");
+        });
+        var selection = new ReportSelection();
+        selection.Load([large]);
+        Measure("filter-50000", () =>
+        {
+            selection.Query = "Чертёж";
+            Require(selection.RowCount == 49999, "All but multi-line row match");
+            selection.Query = "Чертёж №50000";
+            Require(selection.RowCount == 1, "Narrowed search");
+            selection.ResetFiltersCommand.Execute(null);
+            Require(selection.TotalHours == large.TotalHours, "Reset large report");
+        });
+
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".xlsx");
+        var subset = large.Rows.Take(10000).ToArray();
+        var report = large with { Rows = subset, TotalHours = subset.Sum(r => r.Work.Hours) };
+        try
+        {
+            Measure("xlsx-10000", () =>
+                ReportWorkbook.Save(UserRole.Economist, path, [report], "Проверка", true));
+            CheckWorkbook(path, 1, subset.Length, report.TotalHours, true, "Проверка");
+        }
+        finally { File.Delete(path); }
     }
 
     private static void CheckWorkbook(string path, int orders, int works, decimal total,

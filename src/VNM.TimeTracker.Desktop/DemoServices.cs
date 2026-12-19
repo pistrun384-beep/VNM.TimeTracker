@@ -5,25 +5,35 @@ namespace VNM.TimeTracker.Desktop;
 
 internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, IEmployeeService, IWorkTypeService, IReportService, IRoleQueries
 {
-    private readonly List<Employee> employees =
-    [
-        new(1, "Орлов Иван Петрович", "Конструктор", "КБ Реакторов", UserRole.Engineer, true),
-        new(4, "Миронова Анна Олеговна", "Инженер", "КБ Реакторов", UserRole.Engineer, true)
-    ];
-    private readonly List<WorkType> types = [new(1, "Разработка КД"), new(2, "Передача в архив")];
+    private readonly Dictionary<int, Employee> employees = new()
+    {
+        [1] = new(1, "Орлов Иван Петрович", "Конструктор", Unit, UserRole.Engineer, true),
+        [4] = new(4, "Миронова Анна Олеговна", "Инженер", Unit, UserRole.Engineer, true)
+    };
+    private readonly Dictionary<int, WorkType> types = new()
+    {
+        [1] = new(1, "Разработка КД"),
+        [2] = new(2, "Передача в архив")
+    };
+
+    private ReportRow ToRow(Work work)
+    {
+        var employee = employees[work.EmployeeId];
+        return new ReportRow(work, employee.FullName, employee.DepartmentName, types[work.WorkTypeId].Name);
+    }
 
     Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() =>
-        Task.FromResult<IReadOnlyList<Employee>>(employees.ToArray());
+        Task.FromResult<IReadOnlyList<Employee>>(employees.Values.ToArray());
 
     Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
-        Task.FromResult<IReadOnlyList<WorkType>>(types.ToArray());
+        Task.FromResult<IReadOnlyList<WorkType>>(types.Values.ToArray());
 
     public Task<IReadOnlyList<OverviewWork>> OverviewAsync(UserRole role)
     {
         Access.Demand(role, Operation.Overview);
         return Task.FromResult<IReadOnlyList<OverviewWork>>(works.Where(w => w.State == WorkState.Completed)
             .Select(w => new OverviewWork(w.Id, w.OrderNumber, w.Name, w.Finished, w.Hours,
-                types.Single(t => t.Id == w.WorkTypeId).Name)).ToArray());
+                types[w.WorkTypeId].Name)).ToArray());
     }
 
     public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> orderNumbers)
@@ -35,15 +45,10 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
     private IReadOnlyList<OrderReport> Project(IReadOnlyCollection<string> orderNumbers)
     {
         var numbers = orderNumbers.ToHashSet();
-        var completed = works.Where(w => w.State == WorkState.Completed).ToLookup(w => w.OrderNumber);
+        var completed = works.Where(w => w.State == WorkState.Completed && numbers.Contains(w.OrderNumber)).ToLookup(w => w.OrderNumber);
         var result = orders.Where(o => numbers.Contains(o.Number)).Select(order =>
         {
-            var rows = completed[order.Number].Select(work =>
-            {
-                var employee = employees.Single(e => e.Id == work.EmployeeId);
-                var type = types.Single(t => t.Id == work.WorkTypeId);
-                return new ReportRow(work, employee.FullName, employee.DepartmentName, type.Name);
-            }).ToArray();
+            var rows = completed[order.Number].Select(ToRow).ToArray();
             return new OrderReport(order, rows, rows.Sum(r => r.Work.Hours));
         }).ToArray();
         return result;
@@ -62,9 +67,7 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
     {
         Access.Demand(role, Operation.Journal);
         return Task.FromResult<IReadOnlyList<ReportRow>>(works.Where(w => w.OrderNumber == orderNumber)
-            .Select(w => new ReportRow(w, employees.Single(e => e.Id == w.EmployeeId).FullName,
-                employees.Single(e => e.Id == w.EmployeeId).DepartmentName,
-                types.Single(t => t.Id == w.WorkTypeId).Name)).ToArray());
+            .Select(ToRow).ToArray());
     }
 
     public Task CreateAsync(UserRole role, Order order)
@@ -139,35 +142,36 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
         {
             if (work.EmployeeId != 0 || string.IsNullOrWhiteSpace(name) ||
                 input.Department != null && input.Department != Unit) throw new ArgumentException();
-            var matches = employees.Where(e => Same(e.FullName, name)).ToArray();
+            var matches = employees.Values.Where(e => Same(e.FullName, name)).ToArray();
             var active = matches.Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
             if (active.Length > 1) throw new EmployeeChoiceRequired(active);
             if (matches.Length > 0 && active.Length == 0) throw new ArgumentException();
             if (active.Length == 0)
-                person = new Employee(employees.Max(e => e.Id) + 1, Clean(name), "Инженер", Unit, UserRole.Engineer, true);
+                person = new Employee(employees.Keys.Max() + 1, Clean(name), "Инженер", Unit, UserRole.Engineer, true);
             work = work with { EmployeeId = (person ?? active.Single()).Id };
         }
         else if (input.Department != null ||
-            !employees.Any(e => e.Id == work.EmployeeId && e.IsActive && e.Role == UserRole.Engineer))
+            !employees.TryGetValue(work.EmployeeId, out var employee) ||
+            !employee.IsActive || employee.Role != UserRole.Engineer)
             throw new ArgumentException();
 
         if (input.TypeName is { } type)
         {
             if (work.WorkTypeId != 0 || string.IsNullOrWhiteSpace(type)) throw new ArgumentException();
-            var matches = types.Where(t => Same(t.Name, type)).ToArray();
+            var matches = types.Values.Where(t => Same(t.Name, type)).ToArray();
             if (matches.Length > 1) throw new WorkTypeChoiceRequired(matches);
-            if (matches.Length == 0) kind = new WorkType(types.Max(t => t.Id) + 1, Clean(type));
+            if (matches.Length == 0) kind = new WorkType(types.Keys.Max() + 1, Clean(type));
             work = work with { WorkTypeId = (kind ?? matches.Single()).Id };
         }
-        else if (!types.Any(t => t.Id == work.WorkTypeId)) throw new ArgumentException();
+        else if (!types.ContainsKey(work.WorkTypeId)) throw new ArgumentException();
 
         if (works.Any(w => w.Id != work.Id && w.OrderNumber == work.OrderNumber &&
             w.EmployeeId == work.EmployeeId && w.WorkTypeId == work.WorkTypeId &&
             w.Hours == work.Hours && w.State == work.State && w.Started == work.Started &&
             w.Finished == work.Finished && Same(w.Name, work.Name))) throw new DuplicateWork();
 
-        if (person != null) employees.Add(person);
-        if (kind != null) types.Add(kind);
+        if (person != null) employees.Add(person.Id, person);
+        if (kind != null) types.Add(kind.Id, kind);
         if (original == null)
         {
             work = work with { Id = works.Count + 1 };
