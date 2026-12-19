@@ -35,11 +35,11 @@ internal static partial class Program
                 var vm = (MainViewModel)window.DataContext;
                 Require(vm.Ready && vm.Overview && vm.Dashboard.CompletedCount == 3, "Initial data");
                 Require(Text(window).Contains("88 ч"), "Overview total");
-                Require(window.Icon is BitmapSource { PixelWidth: > 0 }, "Window icon loaded");
                 var original = window.Background;
                 app.ApplyTheme(!app.Dark);
                 await Layout(window);
                 Require(!Equals(original, window.Background), "Theme switch");
+                Require(window.Icon is BitmapSource { PixelWidth: > 0 }, "Window icon loaded");
                 window.Width = window.MinWidth;
                 window.Height = window.MinHeight;
                 vm.NavigateCommand.Execute("workspace");
