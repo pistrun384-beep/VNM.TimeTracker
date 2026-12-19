@@ -51,9 +51,6 @@ public partial class App : System.Windows.Application
                 StopLocal();
                 var reason = error is InvalidOperationException or IOException && error.Source == "VNM.TimeTracker.Desktop"
                     ? error.Message : "Проверьте распаковку архива, права записи и журнал postgres.log.";
-                if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
-                    File.WriteAllText(Path.Combine(Path.GetTempPath(), "vnm-startup.txt"),
-                        error.GetType().Name + " " + reason + "\n" + error.StackTrace);
                 if (MessageBox.Show(reason + "\nПапка данных: %LOCALAPPDATA%\\VNM.TimeTracker\\portable\nПовторить запуск?",
                     "ВНМ · База недоступна", MessageBoxButton.YesNo, MessageBoxImage.Error) == MessageBoxResult.Yes)
                     continue;

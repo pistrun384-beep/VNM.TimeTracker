@@ -62,7 +62,7 @@ jobs:
                   } until ($p.MainWindowHandle -ne 0 -and $p.Responding)
                   $root = Join-Path $env:LOCALAPPDATA 'VNM.TimeTracker/portable'
                   if ($p.MainWindowTitle -notlike 'Волгограднефтемаш*') {
-                      Get-Content "$env:TEMP/vnm-startup.txt","$root/initdb.log","$root/postgres.log" -Tail 15 -ErrorAction SilentlyContinue
+                      Get-Content "$root/initdb.log" -Tail 10 -ErrorAction SilentlyContinue
                       throw "Unexpected window: $($p.MainWindowTitle)"
                   }
                   $pidFile = Join-Path $root 'data/postmaster.pid'

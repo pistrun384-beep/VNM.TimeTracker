@@ -13,12 +13,44 @@ namespace VNM.TimeTracker.Desktop;
 // One private cluster per Windows profile. Never start, stop or migrate an external server.
 internal sealed class LocalPostgres : IDisposable
 {
-    private readonly string bin = Path.Combine(AppContext.BaseDirectory, "postgres", "bin");
-    private readonly string root = Path.Combine(Environment.GetFolderPath(
+    private string bin = Path.Combine(AppContext.BaseDirectory, "postgres", "bin");
+    private string root = Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "VNM.TimeTracker", "portable");
     private string Data => Path.Combine(root, "data");
     private FileStream? lease;
     private bool started;
+
+    // The Windows build of initdb re-executes itself using the system code page.
+    // Prefer a short path. On volumes without 8.3 names, stage only the bundled
+    // binaries in the user's profile. Never move or copy the database itself.
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint GetShortPathName(string path, StringBuilder buffer, uint size);
+
+    private static string CompatiblePath(string path)
+    {
+        if (path.All(char.IsAscii)) return path;
+        var buffer = new StringBuilder(32768);
+        var count = GetShortPathName(path, buffer, (uint)buffer.Capacity);
+        return count > 0 && count < buffer.Capacity ? buffer.ToString() : path;
+    }
+
+    private string? staged;
+    private void PrepareRuntime()
+    {
+        root = CompatiblePath(root);
+        bin = CompatiblePath(bin);
+        if (bin.All(char.IsAscii)) return;
+        var source = Path.Combine(AppContext.BaseDirectory, "postgres");
+        staged = Path.Combine(root, "runtime-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staged);
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(staged, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+        bin = Path.Combine(staged, "bin");
+    }
 
     internal void Start()
     {
@@ -29,6 +61,7 @@ internal sealed class LocalPostgres : IDisposable
             FileAccess.ReadWrite, FileShare.None); }
         catch (IOException) { throw new InvalidOperationException("Локальная база уже открыта или папка недоступна."); }
 
+        PrepareRuntime();
         var key = Path.Combine(root, "credentials.bin");
         if (!File.Exists(key))
         {
@@ -145,6 +178,14 @@ internal sealed class LocalPostgres : IDisposable
                 Run("pg_ctl", "-D", Data, "-m", "fast", "-w", "-t", "30", "stop");
             }
         }
-        finally { lease?.Dispose(); }
+        finally
+        {
+            lease?.Dispose();
+            if (staged != null && !File.Exists(Path.Combine(Data, "postmaster.pid")))
+            {
+                try { Directory.Delete(staged, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
     }
 }
