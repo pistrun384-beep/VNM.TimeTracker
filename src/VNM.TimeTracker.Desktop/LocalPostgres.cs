@@ -1,0 +1,145 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using VNM.TimeTracker.Infrastructure;
+
+namespace VNM.TimeTracker.Desktop;
+
+// One private cluster per Windows profile. Never start, stop or migrate an external server.
+internal sealed class LocalPostgres : IDisposable
+{
+    private readonly string bin = Path.Combine(AppContext.BaseDirectory, "postgres", "bin");
+    private readonly string root = Path.Combine(Environment.GetFolderPath(
+        Environment.SpecialFolder.LocalApplicationData), "VNM.TimeTracker", "portable");
+    private string Data => Path.Combine(root, "data");
+    private FileStream? lease;
+    private bool started;
+
+    internal void Start()
+    {
+        if (!File.Exists(Path.Combine(bin, "initdb.exe")))
+            throw new InvalidOperationException("Распакуйте автономный ZIP целиком или запустите проект через setup.ps1 -Run.");
+        Directory.CreateDirectory(root);
+        try { lease = new FileStream(Path.Combine(root, "instance.lock"), FileMode.OpenOrCreate,
+            FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { throw new InvalidOperationException("Локальная база уже открыта или папка недоступна."); }
+
+        var key = Path.Combine(root, "credentials.bin");
+        if (!File.Exists(key))
+        {
+            if (Directory.Exists(Data))
+                throw new InvalidOperationException("Не найден ключ существующей базы. Данные оставлены на месте.");
+            var encrypted = ProtectedData.Protect(RandomNumberGenerator.GetBytes(64), null, DataProtectionScope.CurrentUser);
+            File.WriteAllBytes(key + ".new", encrypted);
+            File.Move(key + ".new", key);
+        }
+        var secret = ProtectedData.Unprotect(File.ReadAllBytes(key), null, DataProtectionScope.CurrentUser);
+        var admin = Convert.ToHexString(secret.AsSpan(0, 32));
+        var password = Convert.ToHexString(secret.AsSpan(32, 32));
+        var pwfile = Path.Combine(root, "bootstrap.tmp");
+        File.Delete(pwfile);
+        if (!Directory.Exists(Data))
+        {
+            var stage = Path.Combine(root, "init-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                File.WriteAllText(pwfile, admin + "\n", Encoding.ASCII);
+                Run("initdb", "-D", stage, "-U", "postgres", "--no-locale", "-E", "UTF8",
+                    "--auth=scram-sha-256", "--pwfile=" + pwfile);
+                Directory.Move(stage, Data);
+            }
+            finally { File.Delete(pwfile); }
+        }
+
+        if (File.ReadAllText(Path.Combine(Data, "PG_VERSION")).Trim() != "17")
+            throw new InvalidOperationException("Эта сборка рассчитана на локальную базу PostgreSQL 17. Нужен перенос данных.");
+        // Reuse a surviving server only after validating its identity and credentials.
+        int port;
+        if (File.Exists(Path.Combine(Data, "postmaster.pid")) && Running())
+        {
+            port = int.Parse(File.ReadLines(Path.Combine(Data, "postmaster.pid")).ElementAt(3));
+        }
+        else
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            Run("pg_ctl", "-D", Data, "-l", Path.Combine(root, "postgres.log"), "-o",
+                $"-h 127.0.0.1 -p {port}", "-w", "-t", "30", "start");
+            started = true;
+        }
+
+        var cs = new NpgsqlConnectionStringBuilder
+        {
+            Host = "127.0.0.1", Port = port, Database = "postgres", Username = "postgres",
+            Password = admin, Pooling = false, Timeout = 5, SslMode = SslMode.Disable
+        };
+        using (var db = new NpgsqlConnection(cs.ConnectionString))
+        {
+            db.Open();
+            object? Query(string sql)
+            {
+                using var command = new NpgsqlCommand(sql, db);
+                return command.ExecuteScalar();
+            }
+            var directory = (string)Query("SHOW data_directory")!;
+            if (!string.Equals(Path.GetFullPath(directory), Path.GetFullPath(Data), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Не удалось подтвердить путь локальной базы.");
+            started = true;
+            if (Query("SELECT 1 FROM pg_roles WHERE rolname='vnm_user'") == null)
+                Query($"CREATE ROLE vnm_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '{password}'");
+            if (Query("SELECT 1 FROM pg_database WHERE datname='vnm_timetracker'") == null)
+                Query("CREATE DATABASE vnm_timetracker OWNER vnm_user");
+        }
+        cs.Username = "vnm_user";
+        cs.Password = password;
+        cs.Database = "vnm_timetracker";
+        cs.Pooling = true;
+        Environment.SetEnvironmentVariable("VNM_CONNECTION", cs.ConnectionString);
+        using var context = ProductionContext.FromEnvironment();
+        context.Database.Migrate();
+    }
+
+    private bool Running() => Run("pg_ctl", "-D", Data, "status") == 0;
+
+    private int Run(string name, params string[] args)
+    {
+        var info = new ProcessStartInfo(Path.Combine(bin, name + ".exe"))
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = bin
+        };
+        foreach (var arg in args) info.ArgumentList.Add(arg);
+        foreach (var variable in info.Environment.Keys.Where(k =>
+            k.StartsWith("PG", StringComparison.OrdinalIgnoreCase) || k == "VNM_CONNECTION").ToArray())
+            info.Environment.Remove(variable);
+        using var process = Process.Start(info) ?? throw new IOException(name);
+        if (!process.WaitForExit(60000))
+        {
+            process.Kill(true);
+            throw new IOException(name + " timed out");
+        }
+        if (process.ExitCode != 0 && !(args[^1] == "status" && process.ExitCode == 3))
+            throw new IOException(name + " failed: " + process.ExitCode);
+        return process.ExitCode;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (started)
+            {
+                Environment.SetEnvironmentVariable("VNM_CONNECTION", null);
+                NpgsqlConnection.ClearAllPools();
+                Run("pg_ctl", "-D", Data, "-m", "fast", "-w", "-t", "30", "stop");
+            }
+        }
+        finally { lease?.Dispose(); }
+    }
+}

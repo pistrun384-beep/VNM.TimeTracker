@@ -10,6 +10,26 @@ public partial class App : System.Windows.Application
 
     public bool Dark { get; private set; }
 
+    internal static Func<MainViewModel>? MainWindowFactory { get; set; }
+    private LocalPostgres? local;
+
+    private void StopLocal()
+    {
+        try { local?.Dispose(); }
+        catch (Exception)
+        {
+            MessageBox.Show("Не удалось остановить локальную базу. Проверьте postgres.log в папке данных.",
+                "ВНМ · PostgreSQL", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        local = null;
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        StopLocal();
+        base.OnExit(e);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -21,6 +41,22 @@ public partial class App : System.Windows.Application
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The default palette remains usable without local storage.
+        }
+        while (MainWindowFactory == null && Environment.GetEnvironmentVariable("VNM_CONNECTION") == null)
+        {
+            local = new LocalPostgres();
+            try { local.Start(); break; }
+            catch (Exception error)
+            {
+                StopLocal();
+                var reason = error is InvalidOperationException or IOException && error.Source == "VNM.TimeTracker.Desktop"
+                    ? error.Message : "Проверьте распаковку архива, права записи и журнал postgres.log.";
+                if (MessageBox.Show(reason + "\nПапка данных: %LOCALAPPDATA%\\VNM.TimeTracker\\portable\nПовторить запуск?",
+                    "ВНМ · База недоступна", MessageBoxButton.YesNo, MessageBoxImage.Error) == MessageBoxResult.Yes)
+                    continue;
+                Shutdown(1);
+                return;
+            }
         }
         new MainWindow().Show();
     }

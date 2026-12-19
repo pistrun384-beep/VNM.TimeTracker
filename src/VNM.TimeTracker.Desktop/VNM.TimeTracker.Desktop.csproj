@@ -5,6 +5,7 @@
 <ApplicationIcon>Assets/Vnm.ico</ApplicationIcon>
 </PropertyGroup>
 <ItemGroup>
+<Compile Remove="DemoServices.cs" />
 <Resource Include="Assets/Vnm.ico" />
 <InternalsVisibleTo Include="VNM.TimeTracker.Desktop.Smoke" />
 <ProjectReference Include="../../src/VNM.TimeTracker.Application/VNM.TimeTracker.Application.csproj" />

@@ -41,6 +41,22 @@ try {
     Set-Content "$out/VERSION.txt" -Encoding utf8
 Copy-Item tools/ci/START.txt $out
 
+# Copy the runner's installed PostgreSQL distribution. No database or credentials in the ZIP.
+$pg = Join-Path $env:ProgramFiles 'PostgreSQL/17'
+$runtime = Join-Path $out 'postgres'
+New-Item -ItemType Directory -Path "$runtime/bin" -Force | Out-Null
+foreach ($file in 'postgres.exe','initdb.exe','pg_ctl.exe','psql.exe','pg_dump.exe','pg_restore.exe','*.dll') {
+    Copy-Item "$pg/bin/$file" "$runtime/bin/"
+}
+foreach ($folder in 'lib','share') { Copy-Item "$pg/$folder" $runtime -Recurse }
+Copy-Item tools/ci/POSTGRES-COPYRIGHT.txt $runtime
+Get-ChildItem $pg -File | Where-Object Name -Match 'license|copyright|notice|readme' |
+    Copy-Item -Destination $runtime
+$pgVersion = & "$runtime/bin/postgres.exe" --version
+if ($LASTEXITCODE -or $pgVersion -notmatch 'PostgreSQL.*17\.') { throw 'Expected PostgreSQL 17' }
+Add-Content "$out/VERSION.txt" $pgVersion
+Write-Host $pgVersion
+
 # Launch outside the checkout with no inherited connection or global runtime lookup.
 Remove-Item Env:VNM_CONNECTION -ErrorAction SilentlyContinue
 $env:DOTNET_MULTILEVEL_LOOKUP = '0'
@@ -54,7 +70,8 @@ try {
         if ($clock.Elapsed.TotalSeconds -gt 40) { throw 'No responsive WPF window' }
     } until ($process.MainWindowHandle -ne 0 -and $process.Responding)
     Write-Host "OK: $package opened a responsive window. ProductVersion=$info"
-    if (!$process.CloseMainWindow() -or !$process.WaitForExit(10000) -or $process.ExitCode -ne 0) {
+    if ($process.MainWindowTitle -notlike 'Волгограднефтемаш*') { throw "Unexpected window: $($process.MainWindowTitle)" }
+    if (!$process.CloseMainWindow() -or !$process.WaitForExit(45000) -or $process.ExitCode -ne 0) {
         throw 'Desktop did not close normally'
     }
 } finally {

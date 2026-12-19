@@ -60,7 +60,22 @@ jobs:
                       $p.Refresh()
                       if ($p.HasExited -or $timer.Elapsed.TotalSeconds -gt 40) { throw 'Window not available' }
                   } until ($p.MainWindowHandle -ne 0 -and $p.Responding)
-                  if (!$p.CloseMainWindow() -or !$p.WaitForExit(10000) -or $p.ExitCode -ne 0) { throw 'Failed to close' }
+                  if ($p.MainWindowTitle -notlike 'Волгограднефтемаш*') { throw "Unexpected window: $($p.MainWindowTitle)" }
+                  $root = Join-Path $env:LOCALAPPDATA 'VNM.TimeTracker/portable'
+                  $pidFile = Join-Path $root 'data/postmaster.pid'
+                  $port = (Get-Content $pidFile)[3]
+                  $key = [Security.Cryptography.ProtectedData]::Unprotect(
+                      [IO.File]::ReadAllBytes("$root/credentials.bin"), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+                  try {
+                      $env:PGPASSWORD = [Convert]::ToHexString($key,32,32)
+                      $sql = if ($i -eq 1) {
+                          'INSERT INTO "Order" ("Number","Designation","Name","IsCompleted") VALUES (''CI-42'',''КД'',''Проверка'',false) RETURNING "Number"'
+                      } else { 'SELECT "Number" FROM "Order" WHERE "Number"=''CI-42''' }
+                      $result = & "$folder/postgres/bin/psql.exe" -X -h 127.0.0.1 -p $port -U vnm_user -d vnm_timetracker -Atq -v ON_ERROR_STOP=1 -c $sql
+                      if ($LASTEXITCODE -or $result -ne 'CI-42') { throw 'Missing persistent order' }
+                  } finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+                  if (!$p.CloseMainWindow() -or !$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw 'Failed to close' }
+                  if (Test-Path $pidFile) { throw 'Database did not stop' }
                   Write-Host "OK downloaded EXE launch $i and normal exit, $version+$env:GITHUB_SHA"
               } finally {
                   if (!$p.HasExited) { $p.Kill() }

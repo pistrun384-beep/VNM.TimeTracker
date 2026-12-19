@@ -19,6 +19,11 @@ internal static partial class Program
     {
         // Never open the operator's database during this check.
         Environment.SetEnvironmentVariable("VNM_CONNECTION", null);
+        App.MainWindowFactory = () =>
+        {
+            var service = new DemoServices();
+            return new MainViewModel(service, service, service, service, service, service);
+        };
         var app = new App();
         app.DispatcherUnhandledException += (_, e) =>
         {

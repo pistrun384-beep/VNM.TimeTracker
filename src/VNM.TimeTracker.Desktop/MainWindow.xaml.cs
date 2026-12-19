@@ -21,11 +21,11 @@ public partial class MainWindow : Window
         InitializeComponent();
         UpdateThemeButton();
         MainViewModel model;
-        if (Environment.GetEnvironmentVariable("VNM_CONNECTION") is null)
+        if (App.MainWindowFactory is { } factory)
         {
             isDemo = true;
-            var demo = new DemoServices();
-            model = new MainViewModel(demo, demo, demo, demo, demo, demo);
+            model = factory();
+            StorageMode.Text = "Тестовый стенд";
         }
         else
         {

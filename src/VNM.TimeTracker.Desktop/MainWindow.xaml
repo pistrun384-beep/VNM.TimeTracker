@@ -73,7 +73,7 @@
         <DockPanel>
             <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="12" Text="{Binding SyncLabel}"/>
             <TextBlock x:Name="StorageMode" Foreground="{DynamicResource Muted}" FontSize="12"
-                       Text="Демо-режим   ·   После выхода изменения будут потеряны"/>
+                       Text="Режим PostgreSQL"/>
         </DockPanel>
     </Border>
     <Grid>
