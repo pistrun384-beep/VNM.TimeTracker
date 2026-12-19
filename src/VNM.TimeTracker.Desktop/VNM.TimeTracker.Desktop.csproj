@@ -4,6 +4,7 @@
 <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
 </PropertyGroup>
 <ItemGroup>
+<InternalsVisibleTo Include="VNM.TimeTracker.Desktop.Smoke" />
 <ProjectReference Include="../../src/VNM.TimeTracker.Application/VNM.TimeTracker.Application.csproj" />
 <ProjectReference Include="../../src/VNM.TimeTracker.Infrastructure/VNM.TimeTracker.Infrastructure.csproj" />
 <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />

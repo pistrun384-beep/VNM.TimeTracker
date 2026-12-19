@@ -356,11 +356,15 @@
            <DockPanel>
             <StackPanel DockPanel.Dock="Right" Width="126" Margin="10,0,0,0">
              <TextBlock Style="{StaticResource Label}" Text="По всем заказам"/>
-             <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Overall}"/>
+             <Viewbox Height="30" HorizontalAlignment="Left" StretchDirection="DownOnly">
+               <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Overall}"/>
+             </Viewbox>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Width="150">
              <TextBlock Style="{StaticResource Label}" Text="Учтено по заказу"/>
-             <TextBlock FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource Good}" Text="{Binding Total}"/>
+             <Viewbox Height="30" HorizontalAlignment="Left" StretchDirection="DownOnly">
+               <TextBlock FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource Good}" Text="{Binding Total}"/>
+             </Viewbox>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Width="80" Margin="10,0,0,0">
              <TextBlock Style="{StaticResource Label}" Text="Статус"/>
@@ -465,7 +469,7 @@
             </UniformGrid>
             <DockPanel Margin="0,0,0,10" Visibility="{Binding ShowDepartments, Converter={StaticResource Visible}}">
              <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="Подразделение нового исполнителя"/>
-             <ComboBox ItemsSource="{Binding Departments}" SelectedItem="{Binding Department}" AutomationProperties.Name="Подразделение"/>
+             <ComboBox x:Name="DepartmentList" ItemsSource="{Binding Departments}" SelectedItem="{Binding Department}" AutomationProperties.Name="Подразделение"/>
             </DockPanel>
             <DockPanel Margin="0,0,0,10">
              <StackPanel DockPanel.Dock="Right" Width="150"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Часы"/><TextBox Text="{Binding Hours, UpdateSourceTrigger=PropertyChanged}"/></StackPanel></StackPanel>
@@ -487,11 +491,12 @@
             <DockPanel Margin="0,0,0,12">
              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding Manager, Converter={StaticResource Visible}}">
               <StackPanel Orientation="Horizontal" Visibility="{Binding Confirming, Converter={StaticResource Visible}}">
-               <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Закрыть без права правки?"/>
+               <TextBlock x:Name="ClosePrompt" VerticalAlignment="Center" Margin="0,0,12,0" MaxWidth="220"
+                          TextWrapping="Wrap" Text="{Binding Selected.Number, StringFormat='Закрыть заказ №{0} без права правки?'}"/>
                <Button Content="Да, закрыть" Background="#AD353F" Command="{Binding CloseCommand}"/>
                <Button Margin="8,0,0,0" Style="{StaticResource Secondary}" Content="Отмена" Command="{Binding CancelCommand}"/>
               </StackPanel>
-              <Button Content="Закрыть заказ" Command="{Binding ConfirmCommand}" IsEnabled="{Binding Editable}" Background="{DynamicResource Soft}" Foreground="{DynamicResource Accent}">
+              <Button Content="Закрыть заказ" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirmClose}" Background="{DynamicResource Soft}" Foreground="{DynamicResource Accent}">
                <Button.Style>
                 <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                  <Style.Triggers>
@@ -561,7 +566,7 @@
                 </DataTemplate>
                </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="Часы" Width="94" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource Cell}" CanUserSort="False"/>
+              <DataGridTextColumn Header="Часы" Width="126" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
              </DataGrid.Columns>
             </DataGrid>
             <TextBlock HorizontalAlignment="Center" Margin="0,22" Foreground="{DynamicResource Muted}" Text="{Binding EmptyHint}">

@@ -34,7 +34,21 @@ public partial class MainViewModel
     private IReadOnlyList<WorkType>? kinds;
     public IReadOnlyList<Employee> EmployeeOptions => People ?? Engineers;
     public IReadOnlyList<WorkType> TypeOptions => Kinds ?? Types;
-    partial void OnEngineersChanged(Employee[] value) => OnPropertyChanged(nameof(EmployeeOptions));
+    private HashSet<string> engineerNames = new(StringComparer.OrdinalIgnoreCase);
+
+    // Keep typed names eligible for server-side disambiguation, including equivalent Unicode spellings.
+    private static string NameKey(string text) =>
+        string.Join(" ", text.Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private bool NeedsDepartment => ShowDepartments && Department == null && People == null &&
+        !string.IsNullOrWhiteSpace(EmployeeText) && !engineerNames.Contains(NameKey(EmployeeText));
+
+    partial void OnEngineersChanged(Employee[] value)
+    {
+        engineerNames = value.Select(e => NameKey(e.FullName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        OnPropertyChanged(nameof(EmployeeOptions));
+        UpdateAssignment();
+    }
     partial void OnTypesChanged(WorkType[] value) => OnPropertyChanged(nameof(TypeOptions));
 
     // Text edits invalidate the ID even if the user later retypes the same name.
@@ -46,7 +60,7 @@ public partial class MainViewModel
         {
             if (!SetProperty(ref employeeText, value)) return;
             SetProperty(ref executor, null, nameof(Executor));
-            Department = null;
+            if (string.IsNullOrWhiteSpace(value)) Department = null;
             People = null;
             UpdateAssignment();
         }
