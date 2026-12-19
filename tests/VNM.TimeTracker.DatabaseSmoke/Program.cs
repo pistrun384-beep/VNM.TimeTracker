@@ -130,6 +130,36 @@ internal static class Program
         Check(await db.Set<Work>().CountAsync(w => w.OrderNumber == "1") == 3, "journal");
         Check(await db.Set<Work>().AnyAsync(w => w.OrderNumber == "2" &&
             w.State == WorkState.Cancelled && w.Hours == 1m), "cancelled");
+
+        // Run only after verifying the original report on restart, on the disposable CI database.
+        if (!write)
+        {
+            db.Add(new Department("Отдел испытаний", "QA"));
+            await db.SaveChangesAsync();
+            vm.RoleIndex = 0;
+            await vm.RoleChange;
+            vm.Number = "QA-33";
+            vm.Designation = "КД";
+            vm.Title = "Подразделения";
+            await vm.CreateCommand.ExecuteAsync(null);
+            vm.RoleIndex = 1;
+            await vm.RoleChange;
+            vm.EmployeeText = "Пробный Инженер";
+            vm.SelectedType = vm.Types.First();
+            vm.TaskName = "Контроль отдела";
+            vm.Hours = "1";
+            await vm.AddCommand.ExecuteAsync(null);
+            Check(vm.ShowDepartments && vm.Message.Contains("подразделение") &&
+                !await db.Set<Work>().AnyAsync(w => w.OrderNumber == "QA-33") &&
+                !await db.Set<Employee>().AnyAsync(e => e.FullName == "Пробный Инженер"), "no premature write");
+            vm.Department = "Отдел испытаний";
+            await vm.AddCommand.ExecuteAsync(null);
+            var entry = await db.Set<Work>().SingleAsync(w => w.OrderNumber == "QA-33");
+            var person = await db.Set<Employee>().SingleAsync(e => e.FullName == "Пробный Инженер");
+            Check(vm.SuccessNotice && entry.EmployeeId == person.Id &&
+                person.DepartmentName == "Отдел испытаний", "one work in selected department");
+            Console.WriteLine("REVIEW PostgreSQL: two departments, no premature write and one stored work OK");
+        }
     }
 
     private static void Check(bool ok, string step)

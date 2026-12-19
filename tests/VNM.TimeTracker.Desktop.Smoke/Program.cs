@@ -12,7 +12,7 @@ using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Application;
 using VNM.TimeTracker.Domain;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     public static int Main()
@@ -191,6 +191,7 @@ internal static class Program
                 vm.Summary.SelectOnly("T-EDITOR");
                 EditorScenario.Export(vm, true);
                 await CheckChoices();
+                await CheckDesktopReview();
                 Console.WriteLine("OK: WPF demo, two palettes, three roles, 88 / 90.5 h and order selection.");
                 app.Shutdown(0);
             }
@@ -631,7 +632,12 @@ internal static class Program
             : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
                 .Rows.Select(r => r.Work).ToArray()));
         public Task CreateAsync(UserRole role, Order order) => PendingWrite ?? throw new NotSupportedException();
-        public Task CompleteAsync(UserRole role, string number) => throw new NotSupportedException();
+        public List<string> Closed { get; } = new();
+        public Task CompleteAsync(UserRole role, string number)
+        {
+            Closed.Add(number);
+            return Task.CompletedTask;
+        }
         public Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role) =>
             Task.FromResult<IReadOnlyList<string>>(["Отдел А", "Отдел Б"]);
         public bool Ambiguous { get; set; }
