@@ -81,6 +81,18 @@ if (args[0] == "--verify")
         employees.Any(e => !e.IsActive) || workTypes.Count != 2 ||
         workTypes.Any(t => t.Id <= 0 || string.IsNullOrWhiteSpace(t.Name)))
         throw new InvalidOperationException("Persistence or directory check failed.");
+    // The verified read above warms up EF. Measure real PostgreSQL reads separately from WPF.
+    var times = new double[7];
+    for (int i = 0; i < times.Length; i++)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var sample = await reader.BuildAsync(UserRole.Economist, ["1", "2", "3"]);
+        times[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        if (sample.Sum(o => o.TotalHours) != 90.5m || sample.Sum(o => o.Rows.Count) != 4)
+            throw new InvalidOperationException("Unexpected report during measurement.");
+    }
+    Array.Sort(times);
+    Console.WriteLine($"PERF BuildAsync PostgreSQL (3 orders, 4 rows, median of 7): {times[3]:F2} ms");
     Console.WriteLine("OK: new process read orders, employees, work types and 88 / 90.5 hours.");
     return;
 }

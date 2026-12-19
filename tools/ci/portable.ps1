@@ -17,6 +17,25 @@ foreach ($file in @($exe, "$out/coreclr.dll", "$out/PresentationFramework.dll"))
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
 }
 if ((Get-Item $exe).VersionInfo.ProductVersion -ne $info) { throw 'Incorrect EXE product version' }
+# Check the actual Windows apphost, not only the managed resource.
+Add-Type -AssemblyName System.Drawing
+$embedded = [Drawing.Icon]::ExtractAssociatedIcon($exe)
+$source = [Drawing.Icon]::new((Resolve-Path 'src/VNM.TimeTracker.Desktop/Assets/Vnm.ico').Path, $embedded.Size)
+try {
+    $actual = $embedded.ToBitmap()
+    $expected = $source.ToBitmap()
+    try {
+        $different = 0
+        for ($y=0; $y -lt $expected.Height; $y++) {
+            for ($x=0; $x -lt $expected.Width; $x++) {
+                $pixel = $expected.GetPixel($x,$y)
+                if ($pixel.A -eq 255 -and $actual.GetPixel($x,$y).ToArgb() -ne $pixel.ToArgb()) { $different++ }
+            }
+        }
+        if ($different -gt 0) { throw "Incorrect EXE icon: $different opaque pixels differ" }
+        Write-Host "OK: EXE icon matches source ($($actual.Width) px)"
+    } finally { $expected.Dispose(); $actual.Dispose() }
+} finally { $source.Dispose(); $embedded.Dispose() }
 @("VNM.TimeTracker $version", "Commit $sha",
   "Build $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID") |
     Set-Content "$out/VERSION.txt" -Encoding utf8

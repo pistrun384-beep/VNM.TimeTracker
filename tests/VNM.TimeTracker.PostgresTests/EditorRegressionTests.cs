@@ -36,6 +36,10 @@ public partial class BusinessTests
         Assert.Equal(winner, Assert.Single(await service.JournalAsync(Writer, number)).Work);
         var report = Assert.Single(await service.BuildAsync(UserRole.Economist, [number]));
         Assert.Equal(winner.State == WorkState.Completed ? winner.Hours : 0m, report.TotalHours);
+        if (winner.State == WorkState.Completed)
+            Assert.Equal(winner, Assert.Single(report.Rows).Work);
+        else
+            Assert.Empty(report.Rows);
     }
 
     [Fact]

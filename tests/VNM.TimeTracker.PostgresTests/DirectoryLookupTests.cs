@@ -9,6 +9,24 @@ namespace VNM.TimeTracker.PostgresTests;
 public partial class BusinessTests
 {
     [Fact]
+    public async Task LegacyExclusiveDirectoryLockDelaysNewEmployee()
+    {
+        await service.CreateAsync(UserRole.Manager, OrderData);
+        var name = "Иван " + number;
+        await using var db = ProductionContext.FromEnvironment();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(861240, 1)");
+        var pending = service.CreateWorkAsync(Writer, new(Row with { EmployeeId = 0 }, name, null, Dept));
+        await WaitForQueue(db, 1, pending);
+        await tx.CommitAsync();
+
+        var saved = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        var employee = await db.Set<Employee>().SingleAsync(e => e.FullName == name);
+        Assert.Equal(employee.Id, saved.EmployeeId);
+        Assert.Equal(saved, Assert.Single(await service.JournalAsync(Writer, number)).Work);
+    }
+
+    [Fact]
     public async Task DirectoryLockSerializesOnlyMatchingNamesAcrossOrders()
     {
         await service.CreateAsync(UserRole.Manager, OrderData);

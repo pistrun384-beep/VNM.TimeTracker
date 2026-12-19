@@ -673,7 +673,8 @@ public partial class MainViewModel : ObservableObject
         }
         var state = (WorkState)StateIndex;
         var input = Hours.Trim().Replace(',', '.');
-        if (!decimal.TryParse(input, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var time)
+        if (input.EndsWith('.') || input.Contains('\0') ||
+            !decimal.TryParse(input, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var time)
             || time > 99999999.99m || (input.Contains('.') && input.Length - input.IndexOf('.') > 3)
             || (state == WorkState.Completed && time == 0))
         {
