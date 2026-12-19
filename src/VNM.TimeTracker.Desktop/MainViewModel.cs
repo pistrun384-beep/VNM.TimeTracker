@@ -125,15 +125,32 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    partial void OnOrderQueryChanged(string value) => FilterOrders();
-    partial void OnOrderFilterChanged(int value) => FilterOrders();
+    private bool resettingOrderFilters;
+
+    partial void OnOrderQueryChanged(string? oldValue, string newValue)
+    {
+        if (resettingOrderFilters) return;
+        var previous = oldValue?.Trim() ?? "";
+        var query = newValue.Trim();
+        if (query.Equals(previous, StringComparison.OrdinalIgnoreCase)) return;
+
+        // Adding text only removes matches. Backspace and replacement need the original list.
+        FilterOrders(query.StartsWith(previous, StringComparison.OrdinalIgnoreCase));
+    }
+
+    partial void OnOrderFilterChanged(int oldValue, int newValue)
+    {
+        if (!resettingOrderFilters) FilterOrders(oldValue == 0);
+    }
+
     partial void OnItemsChanged(Order[] value) => FilterOrders();
 
-    private void FilterOrders()
+    private void FilterOrders(bool narrow = false)
     {
         string query = OrderQuery.Trim();
-        bool Match(string field) => field.Contains(query, StringComparison.OrdinalIgnoreCase);
-        VisibleOrders = Items.Where(o =>
+        var source = narrow ? VisibleOrders : Items;
+        bool Match(string field) => query.Length == 0 || field.Contains(query, StringComparison.OrdinalIgnoreCase);
+        VisibleOrders = query.Length == 0 && OrderFilter == 0 ? Items : source.Where(o =>
             (OrderFilter == 0 || (OrderFilter == 2) == o.IsCompleted) &&
             (Match(o.Number) || Match(o.Designation) || Match(o.Name))).ToArray();
         OnPropertyChanged(nameof(OrderCount));
@@ -143,8 +160,15 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ClearFilters()
     {
-        OrderQuery = "";
-        OrderFilter = 0;
+        if (OrderQuery.Length == 0 && OrderFilter == 0) return;
+        resettingOrderFilters = true;
+        try
+        {
+            OrderQuery = "";
+            OrderFilter = 0;
+        }
+        finally { resettingOrderFilters = false; }
+        FilterOrders();
     }
 
     public bool Manager => Access.Allows(Role, Operation.Create);

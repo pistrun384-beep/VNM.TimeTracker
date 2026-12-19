@@ -4,10 +4,12 @@ using VNM.TimeTracker.Domain;
 
 internal static class OrderListScenario
 {
+    internal static Order[] CreateOrders() => Enumerable.Range(0, 50_000).Select(i =>
+        new Order($"Z{i:D5}", $"КД-{i:D5}", $"Корпус {i}", i % 2 == 0)).ToArray();
+
     internal static void Measure(Func<MainViewModel> create)
     {
-        var orders = Enumerable.Range(0, 50_000).Select(i =>
-            new Order($"Z{i:D5}", $"КД-{i:D5}", $"Корпус {i}", i % 2 == 0)).ToArray();
+        var orders = CreateOrders();
         var vm = create();
         vm.Items = orders;
         vm.Selected = orders[^1];
@@ -43,6 +45,39 @@ internal static class OrderListScenario
             for (int i = 0; i < 5_000; i++) editor.Selected = orders[i];
             Check(!editor.HasUnsavedInput);
         });
+    }
+
+    internal static void CheckFilters(MainViewModel vm)
+    {
+        var orders = vm.Items;
+        vm.OrderQuery = "КД-17301";
+        Check(vm.VisibleOrders.Single() == orders[17301]);
+        vm.OrderQuery = "кд-173";
+        Check(vm.VisibleOrders.Length == 100);
+        vm.OrderFilter = 2;
+        Check(vm.VisibleOrders.Length == 50 && vm.VisibleOrders.All(o => o.IsCompleted));
+        vm.OrderFilter = 1;
+        Check(vm.VisibleOrders.Length == 50 && vm.VisibleOrders.All(o => !o.IsCompleted));
+        vm.OrderQuery = "корпус 17301";
+        Check(vm.VisibleOrders.Single() == orders[17301]);
+        vm.OrderQuery = "Нет совпадений";
+        vm.OrderQuery += " ещё";
+        Check(vm.VisibleOrders.Length == 0);
+        vm.OrderQuery = "Z49";
+        vm.Items = [.. orders, new Order("Z49999-A", "КД", "Другой", false)];
+        Check(vm.VisibleOrders.Length == 501);
+        vm.Items = orders;
+        int updates = 0;
+        void Count(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(vm.VisibleOrders)) updates++;
+        }
+        vm.PropertyChanged += Count;
+        vm.OrderQuery = " z49 ";
+        Check(updates == 0);
+        vm.ClearFiltersCommand.Execute(null);
+        vm.PropertyChanged -= Count;
+        Check(updates == 1 && ReferenceEquals(vm.Items, vm.VisibleOrders));
     }
 
     private static void Median(string name, Action run)

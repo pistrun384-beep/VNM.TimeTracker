@@ -907,10 +907,54 @@ internal static class Program
         Console.WriteLine("OK: consistent overview after concurrent creation and bounded retry.");
     }
 
+    private static async Task CheckOrderList(MainWindow window, TestServices service)
+    {
+        var original = window.DataContext;
+        var vm = new MainViewModel(service, service, service, service, service, service)
+        {
+            RoleIndex = (int)UserRole.Engineer, Items = OrderListScenario.CreateOrders()
+        };
+        vm.Selected = vm.Items[^1];
+        vm.NavigateCommand.Execute("workspace");
+        vm.TaskName = "Не потерять при фильтрации";
+        var list = (ListBox)window.FindName("OrderList");
+        try
+        {
+            window.DataContext = vm;
+            await Layout(window);
+            list.ScrollIntoView(vm.Selected);
+            await Layout(window);
+            Require(list.Items.Count == 50_000 && list.ItemContainerGenerator.ContainerFromIndex(49999) is ListBoxItem
+                && Descendants<ListBoxItem>(list).Count() < 500, "Large order list stays virtualized");
+            vm.OrderQuery = "Z00001";
+            await Layout(window);
+            Require(list.Items.Count == 1 && list.SelectedItem == null && vm.Selected == vm.Items[^1],
+                "Filter hides selection without opening a different journal");
+            OrderListScenario.CheckFilters(vm);
+            await Layout(window);
+            Require(Equals(list.SelectedItem, vm.Items[^1]) && vm.TaskName == "Не потерять при фильтрации",
+                "Reset restores visible selection and keeps draft");
+            vm.HighlightedOrder = vm.Items[1];
+            Require(vm.TaskName == "" && vm.HasUnsavedInput, "Only the previous order has a draft");
+            vm.HighlightedOrder = vm.Items[^1];
+            Require(vm.TaskName == "Не потерять при фильтрации", "Restore draft after empty editor");
+            vm.TaskName = "";
+            vm.HighlightedOrder = vm.Items[1];
+            Require(!vm.HasUnsavedInput && service.JournalReads == 0, "Empty editors leave no pending changes");
+            Console.WriteLine("OK orders: virtualization, 50000 rows, narrowing, reset, reload and drafts.");
+        }
+        finally
+        {
+            window.DataContext = original;
+            await Layout(window);
+        }
+    }
+
     private static async Task CheckNavigation(MainWindow window, OrderReport[] data)
     {
         var original = window.DataContext;
         var service = new TestServices(data);
+        await CheckOrderList(window, service);
         var vm = new MainViewModel(service, service, service, service, service, service);
         await vm.RefreshCommand.ExecuteAsync(null);
         vm.NavigateCommand.Execute("workspace");
