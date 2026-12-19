@@ -1007,6 +1007,9 @@ internal static class Program
 
     private static async Task CheckChoices()
     {
+        var empty = new TestServices([]);
+        OrderListScenario.Measure(() => new MainViewModel(empty, empty, empty, empty, empty, empty));
+
         var order = new Order("A", "КД", "Проект", false);
         var work = new Work(7, "Сверка", 1, 1, "A", 1, WorkState.InProgress, new(2026, 12, 10), null);
         var row = new ReportRow(work, "Инженер А", "Отдел А", "КД");
