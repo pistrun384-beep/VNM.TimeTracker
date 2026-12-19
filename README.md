@@ -208,6 +208,8 @@ dotnet test tests/VNM.TimeTracker.Tests -c Release --no-build
 
 ### Документация команды
 
+- [Что показать на защите, как повторить измерения и что осталось согласовать](docs/DELIVERY.md)
+
 - [Схема модулей и ER-диаграмма](docs/ARCHITECTURE.md)
 - [Правила совместной разработки](docs/team/00_START.txt)
 - [Матрица прав](docs/team/09_ROLE_AGREEMENT.txt)
