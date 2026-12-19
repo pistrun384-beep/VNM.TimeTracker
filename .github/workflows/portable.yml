@@ -1,7 +1,7 @@
 name: Portable Windows
 on:
   push:
-    branches: [main, develop, feature/windows-portable]
+    branches: [main, develop, feature/backend-combined-qa]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
