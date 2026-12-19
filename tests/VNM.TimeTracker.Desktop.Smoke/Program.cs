@@ -12,7 +12,7 @@ using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Application;
 using VNM.TimeTracker.Domain;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     public static int Main()
@@ -191,6 +191,7 @@ internal static class Program
                 vm.Summary.SelectOnly("T-EDITOR");
                 EditorScenario.Export(vm, true);
                 await CheckChoices();
+                await CheckDesktopReview();
                 Console.WriteLine("OK: WPF demo, two palettes, three roles, 88 / 90.5 h and order selection.");
                 app.Shutdown(0);
             }

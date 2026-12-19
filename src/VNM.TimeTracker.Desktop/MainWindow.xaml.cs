@@ -85,7 +85,6 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel { Economist: true, Busy: false, Ready: true } model ||
             !model.Summary.CanExport) return;
 
-        var role = model.Role;
         long version = model.RoleVersion;
         var dialog = new SaveFileDialog
         {
@@ -97,15 +96,20 @@ public partial class MainWindow : Window
             OverwritePrompt = true
         };
         if (dialog.ShowDialog(this) != true || !model.CanExport(version) || model.Busy) return;
+        await SaveReportAsync(model, dialog.FileName, version);
+    }
+
+    internal async Task SaveReportAsync(MainViewModel model, string path, long version)
+    {
+        var role = model.Role;
         model.SuccessNotice = false;
         model.Message = "";
-        if (Path.GetExtension(dialog.FileName).ToLowerInvariant() is not (".xlsx" or ".json" or ".xml"))
+        if (Path.GetExtension(path).ToLowerInvariant() is not (".xlsx" or ".json" or ".xml"))
         {
             model.Message = "Сохраните отчёт с расширением .xlsx, .json или .xml.";
             return;
         }
 
-        string path = dialog.FileName;
         var orders = model.Summary.Snapshot();
         var caption = model.Summary.FilterLabel;
         model.Busy = true;
