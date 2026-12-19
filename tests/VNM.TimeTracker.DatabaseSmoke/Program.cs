@@ -33,7 +33,7 @@ internal static class Program
                 Check(((System.Windows.Controls.TextBlock)window.FindName("StorageMode")).Text == "Режим PostgreSQL", "mode");
                 if (mode == "offline")
                 {
-                    Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Contains("порт"), "offline without demo");
+                    Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Contains("порт"), "offline without demo: " + vm.SyncLabel);
                     int retries = 0;
                     bool restore = false;
                     vm.PropertyChanged += (_, e) =>
