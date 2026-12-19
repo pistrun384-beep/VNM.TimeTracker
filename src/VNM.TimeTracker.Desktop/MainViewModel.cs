@@ -443,7 +443,8 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task RefreshAsync() => RunAsync(Selected?.Number ?? retryNumber);
 
-    private async Task<bool> RunAsync(string? number, Func<Task>? save = null, string success = "")
+    private async Task<bool> RunAsync(string? number, Func<Task>? save = null, string success = "",
+        bool allowRetry = true)
     {
         if (Busy) return false;
         if (!Enum.IsDefined(Role)) { Message = Denied; return false; }
@@ -589,7 +590,22 @@ public partial class MainViewModel : ObservableObject
         {
             DiagnosticsLog.Write(save == null ? "Refresh" : "SaveOrReload", error);
             if (epoch != roleVersion) return false;
+            var transient = error is Npgsql.NpgsqlException { IsTransient: true } or TimeoutException;
             if (error is UnauthorizedAccessException) failure = Denied;
+            else if (save == null)
+            {
+                failure = error switch
+                {
+                    Npgsql.PostgresException { SqlState: "28P01" or "28000" } =>
+                        "Сервер отклонил вход. Проверьте пользователя и локальный ключ.",
+                    Npgsql.PostgresException { SqlState: "3D000" } =>
+                        "База данных не найдена. Проверьте имя базы и настройку сервера.",
+                    Npgsql.PostgresException { SqlState: "42P01" or "42703" } =>
+                        "Проверьте версию схемы базы и применение миграций.",
+                    _ when transient => "Не удалось получить данные. Проверьте сервер и порт, затем нажмите «Обновить».",
+                    _ => failure
+                };
+            }
             SyncLabel = "Данные недоступны";
             if (Ready) RememberDraft(Selected);
             Ready = false;
@@ -605,6 +621,15 @@ public partial class MainViewModel : ObservableObject
             Selected = null;
             OpenEditor(null);
             UpdateScreen();
+            // Only replay a read. A write may have committed even if the response was lost.
+            if (allowRetry && save == null && transient)
+            {
+                SyncLabel = "Повтор чтения через 1 с…";
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                if (epoch != roleVersion) return false;
+                Busy = false;
+                return await RunAsync(retryNumber, allowRetry: false);
+            }
             Message = saved ? $"Изменения сохранены. {failure}" :
                 rejection != null ? $"{rejection} {failure}" : failure;
             return saved;
