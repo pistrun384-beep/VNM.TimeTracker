@@ -35,6 +35,7 @@ internal static partial class Program
                 var vm = (MainViewModel)window.DataContext;
                 Require(vm.Ready && vm.Overview && vm.Dashboard.CompletedCount == 3, "Initial data");
                 Require(Text(window).Contains("88 ч"), "Overview total");
+                Require(window.Icon is BitmapSource { PixelWidth: > 0 }, "Window icon loaded");
                 var original = window.Background;
                 app.ApplyTheme(!app.Dark);
                 await Layout(window);
@@ -116,11 +117,14 @@ internal static partial class Program
                     Require(taskEditor.IsVisible && taskEditor.Text == draftName,
                         $"Engineer sees the restored draft after {role}");
                 }
-                vm.Hours = "100000000";
-                await vm.AddCommand.ExecuteAsync(null);
-                await Layout(window);
-                Require(vm.Message == "Введите корректное количество часов." && vm.TaskName == draftName &&
-                    vm.Hours == "100000000", "Invalid hours keep the draft and show a short notice");
+                foreach (var invalid in new[] { "100000000", "1,", "2. ", "1,005", "0", "1.2.3" })
+                {
+                    vm.Hours = invalid;
+                    await vm.AddCommand.ExecuteAsync(null);
+                    await Layout(window);
+                    Require(vm.Message == "Введите корректное количество часов." && vm.TaskName == draftName &&
+                        vm.Hours == invalid && !vm.SuccessNotice, "Invalid hours keep the draft: " + invalid);
+                }
                 vm.Hours = "2,5";
                 var frames = new GifBitmapEncoder();
                 void CapturePanel(FrameworkElement card)
