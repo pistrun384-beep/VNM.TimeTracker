@@ -59,13 +59,14 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
     private const string DepartmentHint = "Для нового исполнителя выберите подразделение.";
-    public string DirectoryHint => People != null ? "Выберите исполнителя по подразделению и ID."
+    public string DirectoryHint => People != null || match == NameMatch.ChooseId ? "Выберите исполнителя по подразделению и ID."
+        : ShowEmployeeConfirmation ? "Такое ФИО есть в другом отделе. Выберите исполнителя из списка или подтвердите создание тёзки."
         : Kinds != null ? "Выберите тип работы по ID."
         : NeedsDepartment ? DepartmentHint
         : string.IsNullOrWhiteSpace(EmployeeText) ? "Можно выбрать исполнителя и тип из списков справа."
         : "Введите данные или выберите их из списков. У каждого заказа свой черновик.";
 
-    private bool Assigned => People == null && Kinds == null && !NeedsDepartment &&
+    private bool Assigned => People == null && Kinds == null && !NeedsDepartment && !NeedsEmployeeChoice &&
         !string.IsNullOrWhiteSpace(EmployeeText) && !string.IsNullOrWhiteSpace(TypeText);
     public bool CanAdd => Editable && Engineer && Assigned &&
         !string.IsNullOrWhiteSpace(TaskName) && !string.IsNullOrWhiteSpace(Hours) &&
@@ -644,7 +645,7 @@ public partial class MainViewModel : ObservableObject
         if (!Assigned)
         {
             SuccessNotice = false;
-            Message = NeedsDepartment ? DepartmentHint : "Выберите исполнителя и тип работы.";
+            Message = NeedsDepartment || NeedsEmployeeChoice ? DirectoryHint : "Выберите исполнителя и тип работы.";
             return;
         }
         var original = OriginalWork;

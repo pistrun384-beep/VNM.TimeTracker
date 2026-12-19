@@ -159,7 +159,29 @@ internal static class Program
             await vm.AddCommand.ExecuteAsync(null);
             int added = await db.Set<Employee>().CountAsync() - before;
             int works = await db.Set<Work>().CountAsync(w => w.OrderNumber == "QA-33");
-            Console.WriteLine($"REVIEW corrected name: new employees={added}, works={works} (expected 0 and 1)");
+            Check(added == 0 && works == 1 && !vm.SuccessNotice && vm.ShowEmployeeConfirmation &&
+                vm.Hours == "2" && vm.TaskName == "Сверка исполнителя", "corrected name blocked before write");
+            vm.EmployeePick = vm.Engineers.Single(e => e.Id == engineer.Id);
+            await vm.AddCommand.ExecuteAsync(null);
+            Check(vm.SuccessNotice && await db.Set<Employee>().CountAsync() == before &&
+                await db.Set<Work>().CountAsync(w => w.OrderNumber == "QA-33" && w.EmployeeId == engineer.Id) == 1,
+                "existing ID reused");
+
+            vm.EmployeeText = engineer.FullName;
+            vm.Department = "Отдел испытаний";
+            vm.SelectedType = vm.Types.First();
+            vm.TaskName = "Другой исполнитель";
+            vm.Hours = "3";
+            Check(!vm.CanAdd && vm.ShowEmployeeConfirmation && !vm.ConfirmNewEmployee, "new consent required");
+            vm.ConfirmNewEmployee = true;
+            await vm.AddCommand.ExecuteAsync(null);
+            var other = await db.Set<Employee>().SingleAsync(e =>
+                e.FullName == engineer.FullName && e.DepartmentName == "Отдел испытаний");
+            Check(vm.SuccessNotice && await db.Set<Employee>().CountAsync() == before + 1 &&
+                await db.Set<Work>().CountAsync(w => w.OrderNumber == "QA-33") == 3 &&
+                await db.Set<Work>().CountAsync(w => w.OrderNumber == "QA-33" && w.EmployeeId == other.Id) == 1,
+                "confirmed namesake assigned once");
+            Console.WriteLine("REVIEW corrected name: no silent duplicate, reused ID, one confirmed namesake OK");
         }
     }
 

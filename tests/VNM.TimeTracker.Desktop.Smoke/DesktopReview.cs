@@ -68,6 +68,7 @@ internal static partial class Program
         Require(vm.CanAdd && vm.Department == null, "Unique name accepts case and whitespace");
         await vm.AddCommand.ExecuteAsync(null);
         Require(service.Writes == 2 && service.LastInput?.Department == null, "Known name without department");
+        await CheckNamesakes(window, vm, service);
         window.DataContext = demo;
         demo.RoleIndex = 1;
         await demo.RoleChange;
@@ -90,7 +91,78 @@ internal static partial class Program
             "Maximum hours fit on one line");
         Console.WriteLine("REVIEW department: new, known, single, maximum hours and long work name OK");
         window.Close();
+        await CheckEditReturn();
         await CheckExportClosing();
+    }
+
+    private static async Task CheckEditReturn()
+    {
+        var work = new Work(7, "Сверка", 1, 1, "A", 1, WorkState.InProgress, new(2026, 12, 10), null);
+        var row = new ReportRow(work, "Инженер А", "Отдел А", "КД");
+        var service = new TestServices([new(new("A", "КД", "Первый", false), [row], 0),
+            new(new("B", "КД", "Второй", false), [], 0)]);
+        var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 1 };
+        await vm.RefreshCommand.ExecuteAsync(null);
+        foreach (bool filled in new[] { false, true })
+        {
+            if (filled)
+            {
+                vm.EmployeeText = "Инженер А";
+                vm.Department = "Отдел Б";
+                vm.ConfirmNewEmployee = true;
+                vm.TaskName = "Черновик";
+            }
+            vm.EditWorkCommand.Execute(7);
+            vm.Hours = "4";
+            vm.HighlightedOrder = vm.Items[1];
+            Require(!vm.Editing && vm.EmployeeText == "" && !vm.ConfirmNewEmployee, "Private to first order");
+            vm.HighlightedOrder = vm.Items[0];
+            Require(vm.Editing && vm.Hours == "4", "Edit resumes after return");
+            vm.CancelEditCommand.Execute(null);
+            Require(!vm.Editing && !vm.ConfirmNewEmployee && vm.HasUnsavedInput == filled &&
+                (filled ? vm.TaskName == "Черновик" && vm.ShowEmployeeConfirmation : vm.TaskName == ""),
+                "Cancel restores creation without transferring consent");
+        }
+        Console.WriteLine("REVIEW edit: cancel after changing orders, empty form and draft OK");
+    }
+
+    private static async Task CheckNamesakes(MainWindow window, MainViewModel vm, TestServices service)
+    {
+        vm.TaskName = "Сверка";
+        vm.Hours = "2";
+        vm.SelectedType = vm.Types.First();
+        vm.EmployeeText = "Опечатка";
+        vm.Department = "Отдел Б";
+        vm.EmployeeText = " инженер\t А ";
+        await Layout(window);
+        var consent = (CheckBox)window.FindName("ConfirmNewEmployeeBox");
+        Require(consent.IsVisible && consent.IsChecked == false && !vm.CanAdd, "Known name in another unit");
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(service.Writes == 2 && vm.Message.Contains("тёзки") && vm.Department == "Отдел Б",
+            "Direct add cannot bypass the name check");
+        consent.IsChecked = true;
+        Require(vm.CanAdd, "Explicit consent enables add");
+        vm.EmployeeText = "Инженер А";
+        Require(!vm.CanAdd && !vm.ConfirmNewEmployee, "Name edit revokes consent");
+        vm.ConfirmNewEmployee = true;
+        vm.Department = "Отдел А";
+        Require(vm.CanAdd && !vm.ShowEmployeeConfirmation && !vm.ConfirmNewEmployee, "Known in selected unit");
+        vm.Department = "Отдел Б";
+        vm.ConfirmNewEmployee = true;
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Require(!vm.ConfirmNewEmployee && !vm.CanAdd && vm.TaskName == "Сверка" && vm.Department == "Отдел Б",
+            "Refresh keeps draft but not consent");
+        service.Staff = [.. service.Staff, service.Staff[0] with { Id = 9, DepartmentName = "Отдел Б" }];
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Require(!vm.ShowEmployeeConfirmation && !vm.CanAdd && vm.DirectoryHint.Contains("ID"),
+            "Two existing namesakes require ID");
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(service.Writes == 2, "Ambiguous name blocked");
+        vm.EmployeePick = vm.Engineers.Single(e => e.Id == 1);
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(service.Writes == 3 && service.LastInput is { Value.EmployeeId: 1, EmployeeName: null, Department: null },
+            "Selection sends only the existing ID");
+        Console.WriteLine("REVIEW namesakes: checkbox, name change, department, refresh and ID OK");
     }
 
     private static async Task CheckExportClosing()
