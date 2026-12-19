@@ -35,6 +35,11 @@ internal static partial class Program
                 var vm = (MainViewModel)window.DataContext;
                 Require(vm.Ready && vm.Overview && vm.Dashboard.CompletedCount == 3, "Initial data");
                 Require(Text(window).Contains("88 ч"), "Overview total");
+                var byType = vm.Dashboard.ByType;
+                Require(byType.Count == 2 &&
+                    byType.Single(t => t.Name == "Разработка КД").Time == "84 ч" &&
+                    byType.Single(t => t.Name == "Передача в архив").Time == "4 ч",
+                    "Reactor work types must split 88 hours into 84 and 4");
                 var original = window.Background;
                 app.ApplyTheme(!app.Dark);
                 await Layout(window);
