@@ -103,27 +103,48 @@ internal static partial class Program
             new(new("B", "КД", "Второй", false), [], 0)]);
         var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 1 };
         await vm.RefreshCommand.ExecuteAsync(null);
-        foreach (bool filled in new[] { false, true })
+        foreach (var draft in new[] { "empty", "existing", "namesake" })
         {
-            if (filled)
+            if (draft != "empty")
             {
-                vm.EmployeeText = "Инженер А";
-                vm.Department = "Отдел Б";
-                vm.ConfirmNewEmployee = true;
                 vm.TaskName = "Черновик";
+                vm.Hours = "3,75";
+                vm.TypePick = vm.Types.Last();
+                if (draft == "existing") vm.EmployeePick = vm.Engineers.Last();
+                else
+                {
+                    vm.EmployeeText = "Инженер А";
+                    vm.Department = "Отдел Б";
+                    vm.ConfirmNewEmployee = true;
+                }
             }
             vm.EditWorkCommand.Execute(7);
+            Require(vm.Editing && vm.Executor?.Id == 1 && vm.SelectedType?.Id == 1, "Edit loads original IDs");
             vm.Hours = "4";
             vm.HighlightedOrder = vm.Items[1];
             Require(!vm.Editing && vm.EmployeeText == "" && !vm.ConfirmNewEmployee, "Private to first order");
             vm.HighlightedOrder = vm.Items[0];
             Require(vm.Editing && vm.Hours == "4", "Edit resumes after return");
             vm.CancelEditCommand.Execute(null);
-            Require(!vm.Editing && !vm.ConfirmNewEmployee && vm.HasUnsavedInput == filled &&
-                (filled ? vm.TaskName == "Черновик" && vm.ShowEmployeeConfirmation : vm.TaskName == ""),
-                "Cancel restores creation without transferring consent");
+            Require(!vm.Editing && !vm.ConfirmNewEmployee, "Cancel never transfers consent");
+            if (draft == "empty")
+            {
+                Require(!vm.HasUnsavedInput && vm.TaskName == "" && vm.Hours == "" &&
+                    vm.Executor == null && vm.SelectedType == null, "Cancel to empty form");
+                vm.HighlightedOrder = vm.Items[1];
+                Require(!vm.Editing && !vm.HasUnsavedInput, "No phantom draft after leaving again");
+                vm.HighlightedOrder = vm.Items[0];
+            }
+            else
+            {
+                Require(vm.HasUnsavedInput && vm.TaskName == "Черновик" && vm.Hours == "3,75" &&
+                    vm.SelectedType?.Id == 2, "Creation values restored");
+                if (draft == "existing") Require(vm.Executor?.Id == 4 && vm.CanAdd, "Original employee ID restored");
+                else Require(vm.ShowEmployeeConfirmation && !vm.CanAdd && vm.Department == "Отдел Б",
+                    "Namesake requires fresh consent");
+            }
         }
-        Console.WriteLine("REVIEW edit: cancel after changing orders, empty form and draft OK");
+        Console.WriteLine("REVIEW edit: switch, cancel, empty form, hours, both IDs and fresh consent OK");
     }
 
     private static async Task CheckNamesakes(MainWindow window, MainViewModel vm, TestServices service)
