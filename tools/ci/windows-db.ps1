@@ -51,6 +51,24 @@ try {
         $path=$saved[0].FullName
         ./database.ps1 -VerifyBackup $path -Bin $bin
         $bad=Join-Path $cluster 'broken.dump'
+        # Damage only the tail of a copy. The directory must remain readable.
+        Copy-Item -LiteralPath $path -Destination $bad
+        $stream = [IO.File]::OpenWrite($bad)
+        try { $stream.SetLength($stream.Length - 8) } finally { $stream.Dispose() }
+        Invoke-Checked pg_restore @('-l',$bad) | Out-Null
+        Set-Content -LiteralPath "$bad.sha256" -Value (Get-FileHash $bad).Hash -Encoding ascii
+        try {
+            ./database.ps1 -VerifyBackup $bad -Bin $bin
+            throw 'Truncated data accepted despite a readable directory'
+        } catch { if ($_.Exception.Message -ne 'Unreadable backup') { throw } }
+
+        $server = @('-h','127.0.0.1','-p','55432','-U','postgres')
+        Invoke-Checked createdb ($server + 'manual_restore')
+        Invoke-Checked pg_restore ($server + @('-e','-d','manual_restore',$path))
+        $probe = Invoke-Checked psql ($server + @('-X','-d','manual_restore','-Atc','SELECT marker FROM setup_probe'))
+        if ($probe -ne '42') { throw 'Original manual backup lost its marker' }
+        Write-Host 'OK: truncated archive rejected after listing, original restored into manual_restore'
+
         Copy-Item -LiteralPath "$path.sha256" -Destination "$bad.sha256"
         [IO.File]::WriteAllText($bad,'corrupt')
         try {
@@ -142,11 +160,28 @@ try {
     $bad = Join-Path $env:RUNNER_TEMP 'vnm-invalid.json'
     Invoke-Checked dotnet @($checker,'--check-report',$all)
     Invoke-Checked dotnet @($checker,'--check-report',$reactor,'--reactor')
-    function Assert-RejectedReport([string]$json, [int]$expected) {
+    function Assert-RejectedReport([string]$json, [int]$expected, [switch]$General) {
         [IO.File]::WriteAllText($bad, $json)
-        & dotnet $checker --check-report $bad --reactor
+        $options = @()
+        if (!$General) { $options += '--reactor' }
+        & dotnet $checker --check-report $bad @options
         if ($LASTEXITCODE -ne $expected) { throw "Expected $expected, got $LASTEXITCODE" }
     }
+    $full = Get-Content -Raw -LiteralPath $all
+    foreach ($change in 'orderTotal','duplicateAcrossOrders','wrongDate') {
+        $wrong = $full | ConvertFrom-Json -AsHashtable -DateKind String
+        $groups = @($wrong.orders | Where-Object { $_.Rows.Count -gt 0 })
+        if ($groups.Count -ne 2) { throw 'Expected two populated orders' }
+        $first = $groups[0].Rows[0].Work
+        switch ($change) {
+            orderTotal { $groups[0].TotalHours += 1 }
+            duplicateAcrossOrders { $groups[1].Rows[0].Work.Id = $first.Id }
+            wrongDate { $first.Finished = '2025-01-01' }
+        }
+        Assert-RejectedReport ($wrong | ConvertTo-Json -Depth 12) 1 -General
+    }
+    Assert-RejectedReport '{' 2 -General
+    Write-Host 'OK: general JSON rejects order total, duplicate across orders, reversed date and malformed JSON'
     $source = Get-Content -Raw -LiteralPath $reactor
     # Keep 88 hours to prove that comparing totals alone would miss this error.
     $wrong = $source | ConvertFrom-Json -AsHashtable -DateKind String
