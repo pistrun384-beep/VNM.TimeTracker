@@ -32,7 +32,26 @@ internal static class Program
                 await vm.RefreshCommand.ExecutionTask!;
                 Check(((System.Windows.Controls.TextBlock)window.FindName("StorageMode")).Text == "Режим PostgreSQL", "mode");
                 if (mode == "offline")
-                    Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Length > 0, "offline without demo");
+                {
+                    Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Contains("порт"), "offline without demo");
+                    int retries = 0;
+                    bool restore = false;
+                    vm.PropertyChanged += (_, e) =>
+                    {
+                        if (e.PropertyName != nameof(vm.SyncLabel) || !vm.SyncLabel.StartsWith("Повтор чтения")) return;
+                        retries++;
+                        if (restore)
+                            Environment.SetEnvironmentVariable("VNM_CONNECTION",
+                                "Host=127.0.0.1;Port=55432;Database=vnm_ci;Username=postgres;Timeout=3");
+                    };
+                    await vm.RefreshCommand.ExecuteAsync(null);
+                    Check(retries == 1 && !vm.Busy && !vm.Ready, "one bounded retry");
+                    restore = true;
+                    await vm.RefreshCommand.ExecuteAsync(null);
+                    Check(retries == 2 && vm.Ready && !vm.Busy &&
+                        vm.Items.Any(o => o.Number == "1" && o.IsCompleted), "reconnected to original orders");
+                    Console.WriteLine("OK: offline, bounded retry and automatic read recovery in the same window");
+                }
                 else
                     await Verify(vm, mode == "write");
                 Console.WriteLine($"OK WPF PostgreSQL: {mode}");
