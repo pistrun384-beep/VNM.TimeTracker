@@ -148,6 +148,18 @@ internal static class Program
             Check(vm.SuccessNotice && entry.EmployeeId == person.Id &&
                 person.DepartmentName == "Отдел испытаний", "one work in selected department");
             Console.WriteLine("REVIEW PostgreSQL: two departments, no premature write and one stored work OK");
+
+            vm.EmployeeText = "Другая фамилия";
+            vm.Department = "Отдел испытаний";
+            vm.EmployeeText = engineer.FullName;
+            vm.SelectedType = vm.Types.First();
+            vm.TaskName = "Сверка исполнителя";
+            vm.Hours = "2";
+            int before = await db.Set<Employee>().CountAsync();
+            await vm.AddCommand.ExecuteAsync(null);
+            int added = await db.Set<Employee>().CountAsync() - before;
+            int works = await db.Set<Work>().CountAsync(w => w.OrderNumber == "QA-33");
+            Console.WriteLine($"REVIEW corrected name: new employees={added}, works={works} (expected 0 and 1)");
         }
     }
 
