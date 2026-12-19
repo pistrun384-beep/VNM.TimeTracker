@@ -10,7 +10,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet build VNM.TimeTracker.slnx -c Release
+      - name: Compile with SDK analyzers and fail on warnings
+        run: dotnet build VNM.TimeTracker.slnx -c Release -warnaserror -p:RunAnalyzersDuringBuild=true
+      - name: Check unused imports, private members and assignments
+        run: dotnet format style VNM.TimeTracker.slnx --no-restore --verify-no-changes --severity info --diagnostics IDE0005 IDE0051 IDE0052 IDE0059
       - run: dotnet test tests/VNM.TimeTracker.Tests -c Release --no-build
       - name: Verify WPF overview, roles and themes in demo mode
         timeout-minutes: 3
