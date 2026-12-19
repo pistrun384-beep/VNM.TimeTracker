@@ -34,20 +34,45 @@ public partial class MainViewModel
     private IReadOnlyList<WorkType>? kinds;
     public IReadOnlyList<Employee> EmployeeOptions => People ?? Engineers;
     public IReadOnlyList<WorkType> TypeOptions => Kinds ?? Types;
-    private HashSet<string> engineerNames = new(StringComparer.OrdinalIgnoreCase);
+    private ILookup<string, Employee> engineersByName =
+        Array.Empty<Employee>().ToLookup(e => e.FullName, StringComparer.OrdinalIgnoreCase);
 
     // Keep typed names eligible for server-side disambiguation, including equivalent Unicode spellings.
     private static string NameKey(string text) =>
         string.Join(" ", text.Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private bool NeedsDepartment => ShowDepartments && Department == null && People == null &&
-        !string.IsNullOrWhiteSpace(EmployeeText) && !engineerNames.Contains(NameKey(EmployeeText));
+        !string.IsNullOrWhiteSpace(EmployeeText) && !engineersByName.Contains(NameKey(EmployeeText));
+
+    // A department kept while correcting a typo must not silently narrow a known name.
+    private enum NameMatch { None, ChooseId, ConfirmNew }
+    private NameMatch match;
+    [ObservableProperty] private bool confirmNewEmployee;
+    public bool ShowEmployeeConfirmation => match == NameMatch.ConfirmNew;
+    private bool NeedsEmployeeChoice => match == NameMatch.ChooseId ||
+        (ShowEmployeeConfirmation && !ConfirmNewEmployee);
+
+    private void CheckEmployeeName()
+    {
+        ConfirmNewEmployee = false;
+        match = NameMatch.None;
+        if (Engineer && Executor == null && Department != null && !string.IsNullOrWhiteSpace(EmployeeText))
+        {
+            var matches = engineersByName[NameKey(EmployeeText)];
+            if (matches.Any(e => e.DepartmentName != Department))
+                match = matches.Any(e => e.DepartmentName == Department) ? NameMatch.ChooseId : NameMatch.ConfirmNew;
+        }
+        OnPropertyChanged(nameof(ShowEmployeeConfirmation));
+        UpdateAssignment();
+    }
+
+    partial void OnConfirmNewEmployeeChanged(bool value) => UpdateAssignment();
 
     partial void OnEngineersChanged(Employee[] value)
     {
-        engineerNames = value.Select(e => NameKey(e.FullName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        engineersByName = value.ToLookup(e => NameKey(e.FullName), StringComparer.OrdinalIgnoreCase);
         OnPropertyChanged(nameof(EmployeeOptions));
-        UpdateAssignment();
+        CheckEmployeeName();
     }
     partial void OnTypesChanged(WorkType[] value) => OnPropertyChanged(nameof(TypeOptions));
 
@@ -62,7 +87,7 @@ public partial class MainViewModel
             SetProperty(ref executor, null, nameof(Executor));
             if (string.IsNullOrWhiteSpace(value)) Department = null;
             People = null;
-            UpdateAssignment();
+            CheckEmployeeName();
         }
     }
 
@@ -88,7 +113,7 @@ public partial class MainViewModel
             SetProperty(ref employeeText, value?.FullName ?? "", nameof(EmployeeText));
             Department = null;
             People = null;
-            UpdateAssignment();
+            CheckEmployeeName();
         }
     }
 
@@ -113,7 +138,7 @@ public partial class MainViewModel
     partial void OnDepartmentChanged(string? value)
     {
         People = null;
-        UpdateAssignment();
+        CheckEmployeeName();
     }
 
     private WorkDraft CurrentDraft() => new(TaskName, Hours, StateIndex, Started, Finished,
