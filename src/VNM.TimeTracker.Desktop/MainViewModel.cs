@@ -186,7 +186,7 @@ public partial class MainViewModel : ObservableObject
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
     public string EmptyHint => Busy ? "Загрузка данных…" : !Ready ? "Данные недоступны. Нажмите «Обновить»." :
         Items.Length == 0 ? "Заказов пока нет." :
-        VisibleOrders.Length == 0 && !Economist ? "По заданным условиям заказы не найдены." :
+        VisibleOrders.Length == 0 && Selected == null && !Economist ? "По заданным условиям заказы не найдены." :
         !Economist && journalLoading ? "Загрузка журнала…" :
         !Economist && Selected != null && !journalReady ? "Журнал недоступен. Нажмите «Обновить»." :
         Economist ? Summary switch
