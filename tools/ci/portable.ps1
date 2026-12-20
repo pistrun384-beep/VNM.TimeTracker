@@ -32,7 +32,7 @@ $stage = $null
 try {
 $sha = (git rev-parse HEAD).Trim()
 if ($LASTEXITCODE -or $sha -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify commit' }
-$version = if ($Local) { '1.0.0-rc' } else { "1.0.$env:GITHUB_RUN_NUMBER" }
+$version = if ($Local) { '1.0.0-rc' } elseif ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)$') { $Matches[1] } else { "1.0.$env:GITHUB_RUN_NUMBER" }
 $info = "$version+$sha"
 $package = "VNM.TimeTracker-win-x64-$version-$($sha.Substring(0,8))"
 if ($Local) {
