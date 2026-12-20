@@ -42,8 +42,25 @@ internal static class WorkDirectories
         {
             var name = Clean(employee);
             var people = Employees(db, name).AsNoTracking();
-            if (input.Department != null)
-                people = people.Where(e => e.DepartmentName == input.Department);
+            string? department = null;
+            if (input.Department is { } unit)
+            {
+                if (string.IsNullOrWhiteSpace(unit)) throw new ArgumentException("Введите подразделение.");
+                var title = Clean(unit);
+                var names = db.Set<Department>().Select(d => d.Name);
+                if (await names.ContainsAsync(unit)) department = unit;
+                else
+                {
+                    // Different employees can introduce the same department concurrently.
+                    await LockAsync(db, 861243, title);
+                    var matches = (await names.ToListAsync()).Where(d => Same(d, title)).Take(2).ToArray();
+                    if (matches.Length > 1) throw new ArgumentException("Выберите подразделение из списка.");
+                    department = matches.SingleOrDefault() ?? title;
+                    // Use the name as the required code until an internal code is assigned.
+                    if (matches.Length == 0) db.Add(new Department(title, title));
+                }
+                people = people.Where(e => e.DepartmentName == department);
+            }
             var eligible = new List<Employee>();
             bool matched = false;
             await foreach (var person in people.OrderBy(e => e.Id).AsAsyncEnumerable())
@@ -58,16 +75,8 @@ internal static class WorkDirectories
             {
                 if (matched)
                     throw new ArgumentException("Совпадение с неактивным сотрудником или другой ролью.");
-                var departments = db.Set<Department>().Select(d => d.Name);
-                var department = input.Department;
                 if (department == null)
-                {
-                    var options = await departments.Take(2).ToListAsync();
-                    if (options.Count == 1) department = options[0];
-                }
-                else if (!await departments.ContainsAsync(department)) department = null;
-                if (department == null)
-                    throw new ArgumentException("Выберите существующее подразделение исполнителя.");
+                    throw new ArgumentException("Укажите подразделение нового исполнителя.");
                 var created = new Employee(0, name, "Инженер", department, UserRole.Engineer, true);
                 db.Add(created);
                 await db.SaveChangesAsync();

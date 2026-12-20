@@ -12,6 +12,39 @@ public partial class BusinessTests
     private const string Dept = "КБ Реакторов";
 
     [Fact]
+    public async Task ExactDepartmentKeyWinsBeforeWhitespaceFolding()
+    {
+        await using var db = ProductionContext.FromEnvironment();
+        var chosen = "КБ  " + number;
+        db.AddRange(new Department("КБ " + number, "A"), new Department(chosen, "B"));
+        await db.SaveChangesAsync();
+        await service.CreateAsync(UserRole.Manager, OrderData);
+        await service.CreateWorkAsync(Writer, new(Row with { EmployeeId = 0 }, number, Department: chosen));
+        Assert.Equal(chosen, Assert.Single(await service.JournalAsync(Writer, number)).DepartmentName);
+    }
+
+    [Fact]
+    public async Task NewDepartmentsAreRequiredSharedAndTransactional()
+    {
+        await service.CreateAsync(UserRole.Manager, OrderData);
+        await service.CreateAsync(UserRole.Manager, OrderData with { Number = number + "2" });
+        var work = Row with { EmployeeId = 0 };
+        var unit = "Контроль " + number;
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateWorkAsync(Writer, new(work, number)));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateWorkAsync(Writer,
+            new(work with { WorkTypeId = int.MaxValue }, number, Department: unit)));
+        Assert.DoesNotContain(unit, await service.DepartmentsAsync(Writer));
+        await Task.WhenAll(
+            service.CreateWorkAsync(Writer, new(work, number, Department: unit)),
+            service.CreateWorkAsync(Writer, new(work with { OrderNumber = number + "2" },
+                number + "2", Department: " контроль  " + number + " ")));
+        var stored = Assert.Single(await service.DepartmentsAsync(Writer),
+            d => string.Equals(d, unit, StringComparison.OrdinalIgnoreCase));
+        foreach (var order in new[] { number, number + "2" })
+            Assert.Equal(stored, Assert.Single(await service.JournalAsync(Writer, order)).DepartmentName);
+    }
+
+    [Fact]
     public async Task DirectoryLookupRespectsDepartmentAndStreamsInterleavedOrders()
     {
         await using var db = ProductionContext.FromEnvironment();

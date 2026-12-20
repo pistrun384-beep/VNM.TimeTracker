@@ -42,6 +42,7 @@ internal static class EditorScenario
             vm.Executor = vm.Engineers.First();
             vm.SelectedType = vm.Types.First();
             vm.EmployeeText = "Смирнова  Ирина";
+            vm.Department = "КБ Реакторов";
             vm.TypeText = "Сверка проекта";
             Check(vm.Executor == null && vm.SelectedType == null, "stale IDs");
             vm.TaskName = state == WorkState.InProgress ? "Проверка" : "Согласование";

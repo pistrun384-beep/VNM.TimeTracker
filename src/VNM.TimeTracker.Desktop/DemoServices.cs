@@ -100,7 +100,7 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
     public Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role)
     {
         Access.Demand(role, Operation.Add);
-        return Task.FromResult<IReadOnlyList<string>>([Unit]);
+        return Task.FromResult<IReadOnlyList<string>>(employees.Values.Select(e => e.DepartmentName).Distinct().Order().ToArray());
     }
 
     private static string Clean(string text) =>
@@ -141,13 +141,18 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
         if (input.EmployeeName is { } name)
         {
             if (work.EmployeeId != 0 || string.IsNullOrWhiteSpace(name) ||
-                input.Department != null && input.Department != Unit) throw new ArgumentException();
-            var matches = employees.Values.Where(e => Same(e.FullName, name)).ToArray();
+                input.Department != null && string.IsNullOrWhiteSpace(input.Department)) throw new ArgumentException();
+            var unit = input.Department is { } text
+                ? employees.Values.FirstOrDefault(e => e.DepartmentName == text)?.DepartmentName
+                    ?? employees.Values.FirstOrDefault(e => Same(e.DepartmentName, text))?.DepartmentName ?? Clean(text)
+                : null;
+            var matches = employees.Values.Where(e => Same(e.FullName, name) &&
+                (unit == null || e.DepartmentName == unit)).ToArray();
             var active = matches.Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
             if (active.Length > 1) throw new EmployeeChoiceRequired(active);
             if (matches.Length > 0 && active.Length == 0) throw new ArgumentException();
             if (active.Length == 0)
-                person = new Employee(employees.Keys.Max() + 1, Clean(name), "Инженер", Unit, UserRole.Engineer, true);
+                person = new Employee(employees.Keys.Max() + 1, Clean(name), "Инженер", unit ?? throw new ArgumentException(), UserRole.Engineer, true);
             work = work with { EmployeeId = (person ?? active.Single()).Id };
         }
         else if (input.Department != null ||

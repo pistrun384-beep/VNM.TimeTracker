@@ -69,6 +69,13 @@ internal static partial class Program
         await vm.AddCommand.ExecuteAsync(null);
         Require(service.Writes == 2 && service.LastInput?.Department == null, "Known name without department");
         await CheckNamesakes(window, vm, service);
+        vm.EmployeeText = "Проверка точного ключа";
+        vm.SelectedType = vm.Types.First();
+        vm.TaskName = "Два пробела";
+        vm.Hours = "1";
+        department.SelectedItem = vm.Departments.Single(d => d == "КБ  Реакторов");
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(service.LastInput?.Department == "КБ  Реакторов", "Picker preserves exact department key");
         window.DataContext = demo;
         demo.RoleIndex = 1;
         await demo.RoleChange;
@@ -77,10 +84,24 @@ internal static partial class Program
         demo.Hours = "99999999,99";
         demo.TaskName = new string('Я', 120);
         demo.NavigateCommand.Execute("workspace");
-        Require(!demo.ShowDepartments && demo.CanAdd, "Single department in demo");
+        await Layout(window);
+        var entry = (TextBox)window.FindName("DepartmentEntry");
+        Require(entry.IsVisible && entry.IsEnabled && entry.Text == "" && !demo.CanAdd,
+            "No implicit department with one directory entry");
+        entry.Text = "   ";
+        Require(!demo.CanAdd, "Blank department rejected");
+        entry.Text = "Отдел  контроля";
+        Require(demo.CanAdd, "Typed department accepted");
         await demo.AddCommand.ExecuteAsync(null);
         await Layout(window);
         Require(demo.SuccessNotice && demo.Total == "100000087,99 ч", "Large total and single department");
+        Require(demo.Departments.Contains("Отдел контроля"), "New department available after save");
+        demo.Executor = demo.Engineers.Single(e => e.FullName == "Ещё один инженер");
+        await Layout(window);
+        Require(entry.Text == "Отдел контроля" && !entry.IsEnabled && !department.IsEnabled,
+            "Existing department follows employee ID");
+        demo.Executor = null;
+        await Layout(window);
         var table = (DataGrid)window.FindName("Journal");
         table.ScrollIntoView(table.Items[table.Items.Count - 1], table.Columns.Single(c => Equals(c.Header, "Часы")));
         await Layout(window);
