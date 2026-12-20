@@ -4,9 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using VNM.TimeTracker.Infrastructure;
 
 namespace VNM.TimeTracker.Desktop;
 
@@ -178,8 +176,7 @@ internal sealed class LocalPostgres : IDisposable
         cs.Database = "vnm_timetracker";
         cs.Pooling = true;
         Environment.SetEnvironmentVariable("VNM_CONNECTION", cs.ConnectionString);
-        using var context = ProductionContext.FromEnvironment();
-        context.Database.Migrate();
+        Task.Run(() => DatabaseStartup.PrepareAsync(bin)).GetAwaiter().GetResult();
     }
 
     private bool Running() => Run("pg_ctl", "-D", Data, "status") == 0;

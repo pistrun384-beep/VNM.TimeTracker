@@ -8,7 +8,7 @@ flowchart TD
     E[Инженер] --> W[Журнал и ввод работ]
     M --> W
     K[Экономист] --> R[Отчёт по выбранным заказам]
-    R --> X[Выгрузка XLSX, JSON, XML]
+    R --> X[Выгрузка JSON и XML]
     O --> A[Application · контракты и проверка прав]
     W --> A
     R --> A
@@ -26,43 +26,49 @@ Infrastructure реализует контракты Application. Перемен
 
 ```mermaid
 erDiagram
-    Department ||--o{ Employee : includes
-    Employee ||--o{ Work : performs
-    Order ||--o{ Work : contains
-    WorkType ||--o{ Work : classifies
+    Department ||..o{ Employee : "включает"
+    Employee ||..o{ Work : "выполняет"
+    Order ||..o{ Work : "содержит"
+    WorkType ||..o{ Work : "определяет тип"
     Department {
         text Name PK
+        integer Id UK
         text Code
     }
     Employee {
-        int Id PK
-        text DepartmentName FK
+        integer Id PK
         text FullName
-        bool IsActive
+        text Position
+        text DepartmentName FK
+        integer Role
+        boolean IsActive
     }
     Order {
         text Number PK
-        text Name
         text Designation
-        bool IsCompleted
+        text Name
+        boolean IsCompleted
     }
     WorkType {
-        int Id PK
+        integer Id PK
         text Name
     }
     Work {
-        int Id PK
+        integer Id PK
+        text Name
+        integer WorkTypeId FK
+        numeric Hours "numeric(10,2)"
         text OrderNumber FK
-        int EmployeeId FK
-        int WorkTypeId FK
-        decimal Hours
-        int State
+        integer EmployeeId FK
+        integer State
         date Started
-        date Finished
+        date Finished "может быть NULL"
     }
 ```
 
-Показаны ключи и основные поля. Каскадное удаление запрещено.
+`Department.Name` остаётся первичным ключом. На него ссылается `Employee.DepartmentName`.
+PostgreSQL автоматически присваивает подразделению уникальный `Department.Id`.
+Все четыре внешних ключа запрещают удаление записи, пока на неё есть ссылки (`ON DELETE RESTRICT`).
 Запись работы блокирует заказ на время проверки статуса и сохранения.
 Отчёт читает согласованный снимок и учитывает только завершённые работы.
 Контрольный пример «Реактор» даёт 20 + 64 + 4 = 88 ч.

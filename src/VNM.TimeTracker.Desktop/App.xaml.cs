@@ -10,7 +10,8 @@ public partial class App : System.Windows.Application
 
     public bool Dark { get; private set; }
 
-    internal static Func<MainViewModel>? MainWindowFactory { get; set; }
+    internal bool Portable => local != null;
+    internal string SettingsPath { get; init; } = WindowPreferences.DefaultPath;
     private LocalPostgres? local;
 
     private void StopLocal()
@@ -42,7 +43,7 @@ public partial class App : System.Windows.Application
         {
             // The default palette remains usable without local storage.
         }
-        while (MainWindowFactory == null && Environment.GetEnvironmentVariable("VNM_CONNECTION") == null)
+        while (Environment.GetEnvironmentVariable("VNM_CONNECTION") == null)
         {
             local = new LocalPostgres();
             try

@@ -207,6 +207,17 @@ internal static partial class Program
             "No stale picker capture after close and refresh");
         var inner = Descendants<ScrollViewer>(journal).First(v => v.ScrollableHeight > 0);
         workspace.ScrollToVerticalOffset(workspace.ScrollableHeight / 2);
+        inner.ScrollToVerticalOffset(9);
+        await Layout(window);
+        var outerOffset = workspace.VerticalOffset;
+        var innerOffset = inner.VerticalOffset;
+        Require(outerOffset > 0 && innerOffset > 0, "Scrolled workspace and grid");
+        await model.RefreshCommand.ExecuteAsync(null);
+        await Layout(window);
+        await Layout(window);
+        Require(Math.Abs(workspace.VerticalOffset - outerOffset) < 1 &&
+            Math.Abs(inner.VerticalOffset - innerOffset) < 1, "Refresh retains workspace and grid position");
+        Console.WriteLine("OK: workspace and journal scroll restored");
         inner.ScrollToTop();
         await Layout(window);
         var before = workspace.VerticalOffset;

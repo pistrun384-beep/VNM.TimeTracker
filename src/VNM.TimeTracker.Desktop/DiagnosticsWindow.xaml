@@ -1,0 +1,34 @@
+<Window x:Class="VNM.TimeTracker.Desktop.DiagnosticsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Диагностика приложения" WindowStartupLocation="CenterOwner"
+        Width="520" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False"
+        Background="{DynamicResource Page}" Foreground="{DynamicResource Ink}" FontSize="14">
+    <StackPanel Margin="22">
+        <TextBlock Text="Диагностика приложения" FontWeight="SemiBold" FontSize="21" Margin="0,0,0,16"/>
+        <Border Style="{StaticResource Card}">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="158"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <StackPanel TextBlock.Foreground="{DynamicResource Muted}">
+                    <TextBlock Height="32" Text="Версия приложения"/>
+                    <TextBlock Height="32" Text="Подключение"/>
+                    <TextBlock Height="32" Text="PostgreSQL"/>
+                    <TextBlock Height="32" Text="Отклик базы"/>
+                    <TextBlock Text="Миграция"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Height="32" x:Name="VersionText"/>
+                    <TextBlock Height="32" Text="{Binding Status, FallbackValue=Проверка…}"/>
+                    <TextBlock Height="32" Text="{Binding Server, FallbackValue=—}"/>
+                    <TextBlock Height="32" Text="{Binding Response, FallbackValue=—}"/>
+                    <TextBlock TextWrapping="Wrap" Text="{Binding Schema, FallbackValue=—}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <TextBlock x:Name="CheckedAt" Foreground="{DynamicResource Muted}" Margin="0,12,0,18" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="CheckButton" Style="{StaticResource Secondary}" Click="CheckAgain" Content="Проверить ещё раз" Margin="0,0,10,0"/>
+            <Button IsCancel="True" Content="Закрыть"/>
+        </StackPanel>
+    </StackPanel>
+</Window>
