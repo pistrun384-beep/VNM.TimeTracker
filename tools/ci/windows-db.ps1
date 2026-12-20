@@ -44,6 +44,17 @@ try {
                 }
             }
         }
+        # Only the disposable cluster above is used. A newer schema must stop local setup.
+        $future = '99991231000000_Future'
+        Invoke-Checked psql ($db + ('INSERT INTO "__EFMigrationsHistory" VALUES (''{0}'',''10.0.0'')' -f $future))
+        try {
+            '' | pwsh -NoProfile -File ./setup.ps1 -Port 55432
+            if ($LASTEXITCODE -eq 0) { throw 'Local setup accepted a newer migration history' }
+            $marker = Invoke-Checked psql ($db + 'SELECT marker FROM setup_probe')
+            if ($marker -ne '42') { throw 'Incompatible setup changed data' }
+        } finally {
+            Invoke-Checked psql ($db + ('DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId"=''{0}''' -f $future))
+        }
         ./database.ps1 -Status -Port 55432 -Bin $bin
         ./database.ps1 -Backup -Port 55432 -Bin $bin
         $saved=@(Get-ChildItem "$env:LOCALAPPDATA/VNM.Backups/*.dump")

@@ -579,9 +579,11 @@ public partial class MainViewModel : ObservableObject
             WorkType[] types = [];
             if (role == UserRole.Engineer)
             {
-                units = (await works.DepartmentsAsync(role)).ToArray();
-                if (epoch != roleVersion) return false;
+                // A concurrent save may introduce an employee and a department together.
+                // Read the referenced directory last so every employee already has a visible unit ID.
                 staff = (await employees.ListAsync()).Where(e => e.IsActive && e.Role == UserRole.Engineer).ToArray();
+                if (epoch != roleVersion) return false;
+                units = (await works.DepartmentsAsync(role)).ToArray();
                 if (epoch != roleVersion) return false;
                 types = (await workTypes.ListAsync()).ToArray();
                 if (epoch != roleVersion) return false;

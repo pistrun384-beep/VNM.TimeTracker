@@ -30,6 +30,8 @@ public partial class BusinessTests
                    ('A','Y',1,1,25,2,current_date,current_date),
                    ('A','Z',1,1,0,1,current_date,NULL),
                    ('A','W',1,1,0,2,current_date,NULL),
+                   ('A','Infinite end',1,1,1,2,current_date,'infinity'),
+                   ('A','Infinite start',1,1,1,2,'-infinity',current_date),
                    ('A','Q',99,1,1,3,current_date,current_date-1);
             """, db, tx);
         await seed.ExecuteNonQueryAsync();
@@ -40,7 +42,7 @@ public partial class BusinessTests
         while (await reader.ReadAsync())
             actual.Add(reader.GetString(0) + "/" + reader.GetString(1), reader.GetInt64(2));
         Assert.Equal(8, actual.Count);
-        Assert.Equal(2L, actual["error/invalid_period"]);
+        Assert.Equal(4L, actual["error/invalid_period"]);
         Assert.Equal(2L, actual["review/same_name_in_department"]);
         foreach (var key in new[] { "info/empty_orders", "error/closed_with_active_work", "error/invalid_hours",
                      "error/missing_reference", "review/hours_above_calendar",

@@ -15,7 +15,7 @@ public partial class MainViewModel
     // Test the live fields before allocating a draft. Only non-empty drafts enter the dictionary.
     private bool HasWorkInput => Editing || TaskName.Length > 0 || Hours.Length > 0 ||
         StateIndex != (int)WorkState.Completed || Started != editorDay || Finished != editorDay ||
-        Department != null || EmployeeText.Length > 0 || TypeText.Length > 0;
+        !string.IsNullOrWhiteSpace(Department) || EmployeeText.Length > 0 || TypeText.Length > 0;
 
     private readonly Dictionary<string, WorkDraft> drafts = new();
     private string? retryNumber;

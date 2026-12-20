@@ -67,6 +67,8 @@ public partial class MainWindow
 
     internal Task<DatabaseHealth?> ProbeAsync()
     {
+        // A refresh continuation can arrive after Closed has disposed the token source.
+        if (lifetime.IsCancellationRequested) return Task.FromResult<DatabaseHealth?>(null);
         if (pendingProbe is { IsCompleted: false }) return pendingProbe;
         return pendingProbe = UpdateHealthAsync();
     }
