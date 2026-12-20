@@ -144,8 +144,15 @@ internal static partial class Program
                         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(journal.ActualWidth * dpi / 96),
                             (int)Math.Ceiling(journal.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
                         var visual = new DrawingVisual();
+                        // Hidden grid children can extend beyond the viewport in short journals.
+                        var bounds = new Rect(journal.RenderSize);
+                        var brush = new VisualBrush(journal)
+                        {
+                            ViewboxUnits = BrushMappingMode.Absolute,
+                            Viewbox = bounds
+                        };
                         using (var context = visual.RenderOpen())
-                            context.DrawRectangle(new VisualBrush(journal), null, new Rect(journal.RenderSize));
+                            context.DrawRectangle(brush, null, bounds);
                         bitmap.Render(visual);
                         var png = new PngBitmapEncoder();
                         png.Frames.Add(BitmapFrame.Create(bitmap));
