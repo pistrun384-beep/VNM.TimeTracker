@@ -446,7 +446,8 @@ public partial class MainViewModel : ObservableObject
     private async Task<bool> RunAsync(string? number, Func<Task>? save = null, string success = "",
         bool allowRetry = true)
     {
-        if (Busy) return false;
+        // The single internal retry continues the same busy interval. All public entries use allowRetry=true.
+        if (Busy && allowRetry) return false;
         if (!Enum.IsDefined(Role)) { Message = Denied; return false; }
         startedLoading = true;
         long epoch = roleVersion;
@@ -611,7 +612,8 @@ public partial class MainViewModel : ObservableObject
                     _ => failure
                 };
             }
-            SyncLabel = "Данные недоступны";
+            bool retryRead = allowRetry && save == null && transient;
+            if (!retryRead) SyncLabel = "Данные недоступны";
             if (Ready) RememberDraft(Selected);
             Ready = false;
             retryNumber = saved ? number : Selected?.Number ?? retryNumber;
@@ -627,12 +629,11 @@ public partial class MainViewModel : ObservableObject
             OpenEditor(null);
             UpdateScreen();
             // Only replay a read. A write may have committed even if the response was lost.
-            if (allowRetry && save == null && transient)
+            if (retryRead)
             {
                 SyncLabel = "Повтор чтения через 1 с…";
                 await Task.Delay(TimeSpan.FromSeconds(1));
                 if (epoch != roleVersion) return false;
-                Busy = false;
                 return await RunAsync(retryNumber, allowRetry: false);
             }
             Message = saved ? $"Изменения сохранены. {failure}" :
