@@ -7,7 +7,7 @@
 <DefineConstants Condition="'$(VnmPgMajor)' == '18'">$(DefineConstants);VNM_PG18</DefineConstants>
 </PropertyGroup>
 <ItemGroup>
-<Compile Remove="DemoServices.cs" />
+<InternalsVisibleTo Include="DatabaseSmoke" />
 <Resource Include="Assets/Vnm.ico" />
 <InternalsVisibleTo Include="VNM.TimeTracker.Desktop.Smoke" />
 <ProjectReference Include="../../src/VNM.TimeTracker.Application/VNM.TimeTracker.Application.csproj" />

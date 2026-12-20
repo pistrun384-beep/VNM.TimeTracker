@@ -10,6 +10,10 @@
     <Border DockPanel.Dock="Top" Background="{DynamicResource Header}" Padding="22,13">
         <DockPanel>
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                <Button x:Name="HealthButton" Style="{StaticResource Nav}" Width="34" Padding="0" Click="ShowDiagnostics"
+                        ToolTip="Диагностика приложения" AutomationProperties.Name="Диагностика приложения">
+                    <Ellipse x:Name="HealthDot" Width="11" Height="11" Fill="{DynamicResource Muted}"/>
+                </Button>
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" Margin="0,0,6,0"
                         IsEnabled="{Binding Available}" ToolTip="Обновить данные" AutomationProperties.Name="Обновить данные" Command="{Binding RefreshCommand}">
                     <TextBlock x:Name="RefreshGlyph" Text="&#xE72C;" RenderTransformOrigin="0.5,0.5">
@@ -41,7 +45,7 @@
                 <ComboBox Width="165" ItemsSource="{Binding Roles}" SelectedIndex="{Binding RoleIndex}"
                           AutomationProperties.Name="Роль" ToolTip="Выбрать роль" IsEnabled="{Binding Available}"/>
             </StackPanel>
-            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,30,0" VerticalAlignment="Center">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
                 <Viewbox Width="42" Height="42" Margin="0,0,12,0">
                     <Canvas Width="48" Height="48">
                         <Path Data="M24,1 L45,13 45,35 24,47 3,35 3,13 Z" Fill="#1669DA"/>
@@ -106,7 +110,7 @@
     </Border>
     <Grid>
     <Grid IsEnabled="{Binding Available}">
-      <local:Overview Visibility="{Binding Overview, Converter={StaticResource Visible}}"/>
+      <local:Overview x:Name="DashboardPanel" Visibility="{Binding Overview, Converter={StaticResource Visible}}"/>
       <DockPanel Visibility="{Binding InWorkspace, Converter={StaticResource Visible}}">
         <Border DockPanel.Dock="Left" Width="248" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Background="{DynamicResource Surface}"
                 Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
@@ -132,7 +136,7 @@
             <ListBox.Template>
              <ControlTemplate TargetType="ListBox">
               <Border x:Name="ListSurface" Background="{TemplateBinding Background}">
-               <ScrollViewer Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled"
+               <ScrollViewer x:Name="OrderScroll" Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled"
                              VerticalScrollBarVisibility="Auto" Background="{TemplateBinding Background}">
                 <ItemsPresenter/>
                </ScrollViewer>
@@ -377,7 +381,7 @@
              <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="Завершено работ"/>
              <TextBlock Grid.Column="3" Margin="0,0,16,0" HorizontalAlignment="Right" VerticalAlignment="Center" Text="Трудозатраты"/>
             </Grid>
-            <ScrollViewer MaxHeight="215" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer x:Name="ReportOrdersScroll" MaxHeight="215" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
              <ItemsControl ItemsSource="{Binding Choices}">
               <ItemsControl.ItemTemplate>
                <DataTemplate>

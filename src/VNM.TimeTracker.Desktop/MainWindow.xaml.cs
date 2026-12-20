@@ -14,26 +14,25 @@ public partial class MainWindow : Window
 {
     private DispatcherTimer? noticeTimer;
     private int noticeVersion;
-    private readonly bool isDemo;
     private bool exporting;
     private bool closeAfterExport;
 
-    public MainWindow()
+    private static MainViewModel CreateModel()
+    {
+        var postgres = new PostgresServices();
+        var model = new MainViewModel(postgres, postgres, postgres, postgres, postgres, postgres);
+        if (!((App)System.Windows.Application.Current).Portable)
+            model.PrepareDatabase = () => DatabaseStartup.PrepareAsync();
+        return model;
+    }
+
+    public MainWindow() : this(CreateModel(), true) { }
+
+    internal MainWindow(MainViewModel model, bool live = false)
     {
         InitializeComponent();
         UpdateThemeButton();
-        MainViewModel model;
-        if (App.MainWindowFactory is { } factory)
-        {
-            isDemo = true;
-            model = factory();
-        }
-        else
-        {
-            var postgres = new PostgresServices();
-            model = new MainViewModel(postgres, postgres, postgres, postgres, postgres, postgres);
-        }
-        if (isDemo) Title += "   ·   Демо — изменения не сохраняются";
+        InitializeSession(model, live);
         SourceInitialized += (_, _) => ApplyCaption(((App)System.Windows.Application.Current).Dark);
         DataContext = model;
         // WPF expresses dash lengths in units of the stroke thickness.
@@ -124,7 +123,7 @@ public partial class MainWindow : Window
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить отчёт по трудозатратам",
-            FileName = Path.GetFileNameWithoutExtension(ReportWorkbook.FileName(isDemo)),
+            FileName = Path.GetFileNameWithoutExtension(ReportWorkbook.FileName(false)),
             Filter = extension == ".json" ? "JSON (*.json)|*.json" : "XML (*.xml)|*.xml",
             DefaultExt = extension,
             AddExtension = true,
@@ -161,7 +160,7 @@ public partial class MainWindow : Window
         model.SyncLabel = "Сохранение отчёта…";
         try
         {
-            await Task.Run(() => ReportWorkbook.Save(role, path, orders, caption, isDemo,
+            await Task.Run(() => ReportWorkbook.Save(role, path, orders, caption, false,
                 commit => Dispatcher.Invoke(() =>
                 {
                     if (!model.CanExport(version)) return;
@@ -197,8 +196,6 @@ public partial class MainWindow : Window
             if (close) Close();
         }
     }
-
-    public bool IsDemo => isDemo;
 
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
