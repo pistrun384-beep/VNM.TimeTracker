@@ -101,7 +101,9 @@ internal static partial class Program
         var journal = (DataGrid)window.FindName("Journal");
         var workspace = (ScrollViewer)window.FindName("WorkspaceScroll");
         var action = journal.Columns.Single(c => Equals(c.Header, "Действия"));
+        window.WindowState = WindowState.Normal;
         window.Width = 1320;
+        await Layout(window);
         foreach (bool dark in new[] { false, true })
         {
             app.ApplyTheme(dark);
@@ -127,6 +129,9 @@ internal static partial class Program
                 Require(Descendants<DataGridColumnHeader>(journal).Where(h => h.Column != null).All(h =>
                     h.HorizontalContentAlignment == HorizontalAlignment.Center &&
                     h.VerticalContentAlignment == VerticalAlignment.Center), "Centered column headers");
+                var viewport = Descendants<ScrollViewer>(journal).First();
+                viewport.ScrollToRightEnd();
+                await Layout(window);
                 var firstRow = (DataGridRow)journal.ItemContainerGenerator.ContainerFromIndex(0);
                 var fields = Descendants<TextBlock>(firstRow).ToArray();
                 Require(fields.Length >= 7 && fields.Where(t => t.IsVisible).All(t => t.TextAlignment == TextAlignment.Center),
@@ -138,7 +143,10 @@ internal static partial class Program
                     {
                         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(journal.ActualWidth * dpi / 96),
                             (int)Math.Ceiling(journal.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
-                        bitmap.Render(journal);
+                        var visual = new DrawingVisual();
+                        using (var context = visual.RenderOpen())
+                            context.DrawRectangle(new VisualBrush(journal), null, new Rect(journal.RenderSize));
+                        bitmap.Render(visual);
                         var png = new PngBitmapEncoder();
                         png.Frames.Add(BitmapFrame.Create(bitmap));
                         using var file = System.IO.File.Create(System.IO.Path.Combine(folder.FullName,
@@ -151,6 +159,18 @@ internal static partial class Program
         window.Width = window.MinWidth;
         await Layout(window);
         journal.ScrollIntoView(journal.Items[1], action);
+        await Layout(window);
+        var narrowViewer = Descendants<ScrollViewer>(journal).First(v => v.ScrollableHeight > 0);
+        narrowViewer.ScrollToRightEnd();
+        await Layout(window);
+        var horizontal = Descendants<ScrollBar>(narrowViewer).First(b => b.Orientation == Orientation.Horizontal);
+        Require(horizontal.IsVisible && horizontal.ActualWidth > 200 && horizontal.ActualHeight >= 10 &&
+            narrowViewer.HorizontalOffset > 0, "Full horizontal scrollbar at minimum width");
+        var period = Descendants<TextBlock>(journal).First(t => t.Text == "10.12.2026 → 11.12.2026");
+        var probe = new TextBlock { Text = period.Text, FontSize = period.FontSize, FontFamily = period.FontFamily };
+        probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Require(period.ActualWidth >= probe.DesiredSize.Width && action.ActualWidth >= 110,
+            "Unclipped dates and action at minimum width");
         await Layout(window);
         Require(Descendants<Button>(journal).Any(b => b.IsVisible && b.Command == model.EditWorkCommand &&
             b.CommandParameter is int && b.HorizontalAlignment == HorizontalAlignment.Center), "Action accessible at minimum width");

@@ -636,8 +636,8 @@
                 </DataTemplate>
                </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="Период" Width="212" Binding="{Binding Dates, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
-              <DataGridTemplateColumn Header="Состояние" Width="145">
+              <DataGridTextColumn Header="Период" Width="212" MinWidth="212" Binding="{Binding Dates, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
+              <DataGridTemplateColumn Header="Состояние" Width="145" MinWidth="145">
                <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                  <Border HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0" CornerRadius="11" Padding="9,4">
@@ -666,8 +666,8 @@
                 </DataTemplate>
                </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="Часы" Width="126" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
-              <DataGridTemplateColumn x:Name="ActionsColumn" Header="Действия" Width="110" CanUserSort="False">
+              <DataGridTextColumn Header="Часы" Width="126" MinWidth="126" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
+              <DataGridTemplateColumn x:Name="ActionsColumn" Header="Действия" Width="110" MinWidth="110" CanUserSort="False">
                <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                  <Button Content="Изменить" HorizontalAlignment="Center" VerticalAlignment="Center" Height="30" Padding="9,0" Margin="4" Style="{StaticResource Secondary}"
