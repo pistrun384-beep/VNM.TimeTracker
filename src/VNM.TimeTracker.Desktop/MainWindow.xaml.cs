@@ -2,6 +2,9 @@ using Microsoft.Win32;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using VNM.TimeTracker.Infrastructure;
@@ -19,6 +22,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        BindingOperations.SetBinding(ActionsColumn, DataGridColumn.VisibilityProperty,
+            new Binding("DataContext.ShowActions") { Source = Journal, Converter = new BooleanToVisibilityConverter() });
         UpdateThemeButton();
         MainViewModel model;
         if (App.MainWindowFactory is { } factory)
@@ -96,22 +101,45 @@ public partial class MainWindow : Window
         Loaded += async (_, _) => await model.RefreshCommand.ExecuteAsync(null);
     }
 
+    private void JournalWheel(object sender, MouseWheelEventArgs e)
+    {
+        // ScrollViewer consumes wheel input even when it cannot move any further.
+        if (e.Delta == 0 || Journal.Template.FindName("DG_ScrollViewer", Journal) is not ScrollViewer inner) return;
+        if (e.Delta > 0 ? inner.VerticalOffset > 0 : inner.VerticalOffset < inner.ScrollableHeight) return;
+        e.Handled = true;
+        WorkspaceScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+            { RoutedEvent = Mouse.MouseWheelEvent });
+    }
+
+    private void OpenExport(object sender, RoutedEventArgs e)
+    {
+        ExportButton.ContextMenu.PlacementTarget = ExportButton;
+        ExportButton.ContextMenu.IsOpen = true;
+    }
+
     private async void ExportReport(object sender, RoutedEventArgs e)
     {
         if (DataContext is not MainViewModel { Economist: true, Busy: false, Ready: true } model ||
             !model.Summary.CanExport) return;
 
+        if (sender is not MenuItem { Tag: string extension } || extension is not (".json" or ".xml")) return;
         long version = model.RoleVersion;
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить отчёт по трудозатратам",
             FileName = Path.GetFileNameWithoutExtension(ReportWorkbook.FileName(isDemo)),
-            Filter = "Книга Excel (*.xlsx)|*.xlsx|JSON (*.json)|*.json|XML (*.xml)|*.xml",
-            DefaultExt = "",
+            Filter = extension == ".json" ? "JSON (*.json)|*.json" : "XML (*.xml)|*.xml",
+            DefaultExt = extension,
             AddExtension = true,
             OverwritePrompt = true
         };
         if (dialog.ShowDialog(this) != true || !model.CanExport(version) || model.Busy) return;
+        if (!string.Equals(Path.GetExtension(dialog.FileName), extension, StringComparison.OrdinalIgnoreCase))
+        {
+            model.SuccessNotice = false;
+            model.Message = $"Сохраните отчёт с расширением {extension}.";
+            return;
+        }
         await SaveReportAsync(model, dialog.FileName, version);
     }
 

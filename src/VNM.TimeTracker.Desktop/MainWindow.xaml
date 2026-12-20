@@ -7,13 +7,32 @@
  Language="ru-RU" WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}"
  FontFamily="Segoe UI" FontSize="14" Foreground="{DynamicResource Ink}" UseLayoutRounding="True">
  <DockPanel>
-    <Grid DockPanel.Dock="Top">
-    <Border Background="{DynamicResource Header}" Padding="22,13">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource Header}" Padding="22,13">
         <DockPanel>
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" Margin="0,0,6,0"
                         IsEnabled="{Binding Available}" ToolTip="Обновить данные" AutomationProperties.Name="Обновить данные" Command="{Binding RefreshCommand}">
-                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;"/>
+                    <TextBlock x:Name="RefreshGlyph" Text="&#xE72C;" RenderTransformOrigin="0.5,0.5">
+                        <TextBlock.RenderTransform><RotateTransform/></TextBlock.RenderTransform>
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Busy}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                                        <DataTrigger.EnterActions>
+                                            <BeginStoryboard x:Name="RefreshSpin">
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                                     From="0" To="360" Duration="0:0:1" RepeatBehavior="Forever"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </DataTrigger.EnterActions>
+                                        <DataTrigger.ExitActions><RemoveStoryboard BeginStoryboardName="RefreshSpin"/></DataTrigger.ExitActions>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Button>
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" x:Name="ThemeSwitch" Click="ToggleTheme">
                     <TextBlock Style="{StaticResource Glyph}" x:Name="ThemeIcon"/>
@@ -71,9 +90,6 @@
             </StackPanel>
         </DockPanel>
     </Border>
-    <ProgressBar VerticalAlignment="Bottom" IsHitTestVisible="False" Height="3" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource Bar}"
-                 Visibility="{Binding Busy, Converter={StaticResource Visible}}"/>
-    </Grid>
     <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" Padding="22,8">
         <Border.Style>
             <Style TargetType="Border">
@@ -195,11 +211,27 @@
          <StackPanel Margin="18,20,18,0">
           <DockPanel Margin="0,0,0,16">
            <Button x:Name="ExportButton" DockPanel.Dock="Right" Visibility="{Binding Economist, Converter={StaticResource Visible}}"
-                   IsEnabled="{Binding Summary.CanExport}" Click="ExportReport" AutomationProperties.Name="Сохранить отчёт Excel, JSON или XML"
+                   IsEnabled="{Binding Summary.CanExport}" Click="OpenExport" AutomationProperties.Name="Экспорт в JSON или XML"
                    ToolTip="Сохранить итоги и завершённые работы по выбранным заказам">
+            <Button.ContextMenu>
+             <ContextMenu Placement="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}"
+                          ItemContainerStyle="{StaticResource ExportFormat}" MinWidth="155">
+              <ContextMenu.Template>
+               <ControlTemplate TargetType="ContextMenu">
+                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="5">
+                 <ItemsPresenter/>
+                </Border>
+               </ControlTemplate>
+              </ContextMenu.Template>
+              <MenuItem Header="JSON (.json)" Tag=".json" Click="ExportReport"/>
+              <MenuItem Header="XML (.xml)" Tag=".xml" Click="ExportReport"/>
+             </ContextMenu>
+            </Button.ContextMenu>
             <StackPanel Orientation="Horizontal">
              <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;" Margin="0,0,9,0"/>
-             <TextBlock Text="Сохранить отчёт"/>
+             <TextBlock Text="Экспорт"/>
+             <Path Data="M0,0 L5,5 10,0" Stroke="White" StrokeThickness="1.5" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
            </Button>
            <TextBlock FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Heading}"/>
@@ -314,6 +346,28 @@
               </TextBlock>
              </StackPanel>
             </DockPanel>
+            <Grid>
+             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+             <ToggleButton x:Name="OrderChoiceToggle" Style="{StaticResource ReportToggle}" IsChecked="True" Content="Выбор заказов"/>
+             <ToggleButton x:Name="CompareHours" Grid.Column="2" Style="{StaticResource ReportToggle}" Content="Сравнить с экспертной оценкой"/>
+            </Grid>
+            <Border Margin="0,10,0,0" Padding="14" Background="{DynamicResource Soft}" CornerRadius="8"
+                    Visibility="{Binding IsChecked, ElementName=CompareHours, Converter={StaticResource Visible}}">
+             <StackPanel Margin="0">
+              <DockPanel>
+               <StackPanel Width="172" Margin="0,0,18,0">
+                <TextBlock Style="{StaticResource Label}" Text="Оценка, ч"/>
+                <TextBox x:Name="EstimateHours" AutomationProperties.Name="Экспертная оценка в часах"
+                         IsEnabled="{Binding CanCompare}" Text="{Binding Estimate, UpdateSourceTrigger=PropertyChanged}"/>
+               </StackPanel>
+               <TextBlock x:Name="ComparisonResult" VerticalAlignment="Center" FontWeight="SemiBold"
+                          TextWrapping="Wrap" Text="{Binding ComparisonText}"/>
+              </DockPanel>
+              <TextBlock Foreground="{DynamicResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"
+                         Text="Учтены завершённые работы. Отклонение = факт − оценка. Оценка временная и не входит в выгрузку."/>
+             </StackPanel>
+            </Border>
+            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsChecked, ElementName=OrderChoiceToggle, Converter={StaticResource Visible}}">
             <Grid Background="{DynamicResource Soft}" Height="40">
              <Grid.ColumnDefinitions>
               <ColumnDefinition/><ColumnDefinition Width="140"/><ColumnDefinition Width="130"/><ColumnDefinition Width="160"/>
@@ -369,22 +423,7 @@
               </ItemsControl.ItemTemplate>
              </ItemsControl>
             </ScrollViewer>
-            <Expander x:Name="CompareHours" Header="Сравнить с экспертной оценкой" Margin="0,12,0,0"
-                      Foreground="{DynamicResource Ink}" HorizontalContentAlignment="Stretch">
-             <StackPanel Margin="4,10,4,0">
-              <DockPanel>
-               <StackPanel Width="172" Margin="0,0,18,0">
-                <TextBlock Style="{StaticResource Label}" Text="Оценка, ч"/>
-                <TextBox x:Name="EstimateHours" AutomationProperties.Name="Экспертная оценка в часах"
-                         IsEnabled="{Binding CanCompare}" Text="{Binding Estimate, UpdateSourceTrigger=PropertyChanged}"/>
-               </StackPanel>
-               <TextBlock x:Name="ComparisonResult" VerticalAlignment="Center" FontWeight="SemiBold"
-                          TextWrapping="Wrap" Text="{Binding ComparisonText}"/>
-              </DockPanel>
-              <TextBlock Foreground="{DynamicResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"
-                         Text="Учтены завершённые работы. Отклонение = факт − оценка. Оценка временная и не входит в выгрузку."/>
-             </StackPanel>
-            </Expander>
+            </StackPanel>
            </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
@@ -456,17 +495,14 @@
               <DockPanel>
                <TextBlock Style="{StaticResource Label}" DockPanel.Dock="Left" Text="Исполнитель"/>
                <TextBlock Foreground="{DynamicResource Muted}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis"
-                          Text="{Binding Executor.Id, StringFormat='ID {0}', TargetNullValue=''}" ToolTip="{Binding Executor.DepartmentName}"/>
+                          x:Name="EmployeeIdentity" ToolTip="{Binding Executor.DepartmentName}">
+                <Run Text="{Binding Executor.Id, Mode=OneWay, StringFormat='ID {0}', TargetNullValue=''}"/>
+                <Run Text="{Binding Executor.DepartmentName, Mode=OneWay, StringFormat=' · {0}', TargetNullValue=''}"/>
+               </TextBlock>
               </DockPanel>
               <DockPanel>
-               <ComboBox DockPanel.Dock="Right" x:Name="EmployeeList" Width="40" Margin="4,0,0,0" ItemsSource="{Binding EmployeeOptions}"
-                         SelectedItem="{Binding EmployeePick, Mode=TwoWay}" AutomationProperties.Name="Выбор исполнителя" ToolTip="Выбрать из справочника">
-                <ComboBox.ItemTemplate>
-                 <DataTemplate>
-                  <TextBlock><Run Text="{Binding FullName, Mode=OneWay}"/> · <Run Text="{Binding DepartmentName, Mode=OneWay}"/> · ID <Run Text="{Binding Id, Mode=OneWay}"/></TextBlock>
-                 </DataTemplate>
-                </ComboBox.ItemTemplate>
-               </ComboBox>
+               <local:DirectoryPicker DockPanel.Dock="Right" x:Name="EmployeeList" Width="40" Margin="4,0,0,0" ItemsSource="{Binding EmployeeOptions}"
+                         SelectedItem="{Binding EmployeePick, Mode=TwoWay}" AutomationProperties.Name="Выбор исполнителя" ToolTip="Выбрать из справочника"/>
                <Grid>
                 <TextBox x:Name="EmployeeEntry" Text="{Binding EmployeeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Исполнитель"/>
                 <TextBlock Text="Введите ФИО исполнителя" VerticalAlignment="Center" Margin="11,0" IsHitTestVisible="False"
@@ -488,17 +524,12 @@
              <StackPanel>
               <DockPanel>
                <TextBlock Style="{StaticResource Label}" DockPanel.Dock="Left" Text="Тип работы"/>
-               <TextBlock Foreground="{DynamicResource Muted}" Margin="8,0,0,0" Text="{Binding SelectedType.Id, StringFormat='ID {0}', TargetNullValue=''}"/>
+               <TextBlock x:Name="TypeIdentity" Margin="8,0,0,0" Foreground="{DynamicResource Muted}"
+                          Text="{Binding SelectedType.Id, StringFormat='ID {0}', TargetNullValue=''}"/>
               </DockPanel>
               <DockPanel>
-               <ComboBox DockPanel.Dock="Right" x:Name="TypeList" Width="40" Margin="4,0,0,0" ItemsSource="{Binding TypeOptions}"
-                         SelectedItem="{Binding TypePick, Mode=TwoWay}" AutomationProperties.Name="Выбор типа" ToolTip="Выбрать из справочника">
-                <ComboBox.ItemTemplate>
-                 <DataTemplate>
-                  <TextBlock><Run Text="{Binding Name, Mode=OneWay}"/> · ID <Run Text="{Binding Id, Mode=OneWay}"/></TextBlock>
-                 </DataTemplate>
-                </ComboBox.ItemTemplate>
-               </ComboBox>
+               <local:DirectoryPicker DockPanel.Dock="Right" x:Name="TypeList" Width="40" Margin="4,0,0,0" ItemsSource="{Binding TypeOptions}"
+                         SelectedItem="{Binding TypePick, Mode=TwoWay}" AutomationProperties.Name="Выбор типа" ToolTip="Выбрать из справочника"/>
                <Grid>
                 <TextBox x:Name="TypeEntry" Text="{Binding TypeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Тип работы"/>
                 <TextBlock Text="Введите тип работы" VerticalAlignment="Center" Margin="11,0" IsHitTestVisible="False"
@@ -520,7 +551,7 @@
             </UniformGrid>
             <DockPanel Margin="0,0,0,10" Visibility="{Binding ShowDepartments, Converter={StaticResource Visible}}">
              <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="Подразделение нового исполнителя"/>
-             <ComboBox x:Name="DepartmentList" ItemsSource="{Binding Departments}" SelectedItem="{Binding Department}" AutomationProperties.Name="Подразделение"/>
+             <local:DirectoryPicker x:Name="DepartmentList" ItemsSource="{Binding Departments}" SelectedItem="{Binding Department}" AutomationProperties.Name="Подразделение"/>
             </DockPanel>
             <CheckBox x:Name="ConfirmNewEmployeeBox" Margin="0,0,0,10"
                       Visibility="{Binding ShowEmployeeConfirmation, Converter={StaticResource Visible}}"
@@ -529,7 +560,23 @@
              <TextBlock Margin="6,0,0,0" TextWrapping="Wrap" Text="Создать нового сотрудника с таким ФИО в выбранном подразделении"/>
             </CheckBox>
             <DockPanel Margin="0,0,0,10">
-             <StackPanel DockPanel.Dock="Right" Width="150"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Часы"/><TextBox Text="{Binding Hours, UpdateSourceTrigger=PropertyChanged}"/></StackPanel></StackPanel>
+             <StackPanel DockPanel.Dock="Right" Width="140" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource Label}" Text="Часы"/>
+              <TextBox x:Name="WorkHours" AutomationProperties.Name="Часы" IsEnabled="{Binding NeedsHours}"
+                       Text="{Binding Hours, UpdateSourceTrigger=PropertyChanged}">
+               <TextBox.Style>
+                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                 <Style.Triggers>
+                  <Trigger Property="IsEnabled" Value="False">
+                   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                   <Setter Property="Background" Value="{DynamicResource Soft}"/>
+                   <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+                  </Trigger>
+                 </Style.Triggers>
+                </Style>
+               </TextBox.Style>
+              </TextBox>
+             </StackPanel>
              <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название работы"/><TextBox Text="{Binding TaskName, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
             </DockPanel>
@@ -565,20 +612,16 @@
              </StackPanel>
              <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" Text="{Binding JournalTitle}"/>
             </DockPanel>
-            <DataGrid ScrollViewer.HorizontalScrollBarVisibility="Auto" x:Name="Journal" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
+            <DataGrid ScrollViewer.HorizontalScrollBarVisibility="Auto" x:Name="Journal" PreviewMouseWheel="JournalWheel" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Line}"
                       BorderThickness="0" Background="{DynamicResource Surface}" MaxHeight="420" CanUserReorderColumns="False">
              <DataGrid.Columns>
               <DataGridTemplateColumn Header="Работа / тип" Width="1.25*" MinWidth="155">
                <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
-                 <StackPanel Margin="10,8">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                  <TextBlock Text="{Binding WorkTypeName}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/>
-                  <Button Content="Изменить" HorizontalAlignment="Left" Margin="0,6,0,0" Style="{StaticResource Secondary}"
-                          Visibility="{Binding CanEdit, Converter={StaticResource Visible}}"
-                          Command="{Binding DataContext.EditWorkCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                          CommandParameter="{Binding WorkId}"/>
+                 <StackPanel Margin="10,8" VerticalAlignment="Center">
+                  <TextBlock TextAlignment="Center" Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock TextAlignment="Center" Text="{Binding WorkTypeName}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/>
                  </StackPanel>
                 </DataTemplate>
                </DataGridTemplateColumn.CellTemplate>
@@ -587,17 +630,17 @@
                <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                  <StackPanel Margin="10,8" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding EmployeeName}" TextWrapping="Wrap"/>
-                  <TextBlock Text="{Binding Department}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/>
+                  <TextBlock TextAlignment="Center" Text="{Binding EmployeeName}" TextWrapping="Wrap"/>
+                  <TextBlock TextAlignment="Center" Text="{Binding Department}" Foreground="{DynamicResource Muted}" FontSize="13" TextWrapping="Wrap"/>
                  </StackPanel>
                 </DataTemplate>
                </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="Период" Width="212" Binding="{Binding Dates, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
-              <DataGridTemplateColumn Header="Состояние" Width="145">
+              <DataGridTextColumn Header="Период" Width="212" MinWidth="212" Binding="{Binding Dates, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
+              <DataGridTemplateColumn Header="Состояние" Width="145" MinWidth="145">
                <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
-                 <Border HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0" CornerRadius="11" Padding="9,4">
+                 <Border HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0" CornerRadius="11" Padding="9,4">
                   <Border.Style>
                    <Style TargetType="Border">
                     <Setter Property="Background" Value="{DynamicResource FocusFill}"/>
@@ -618,12 +661,22 @@
                     </Style.Triggers>
                    </Style>
                   </Border.Style>
-                  <TextBlock Text="{Binding State}" FontWeight="SemiBold" FontSize="12"/>
+                  <TextBlock TextAlignment="Center" Text="{Binding State}" FontWeight="SemiBold" FontSize="12"/>
                  </Border>
                 </DataTemplate>
                </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTextColumn Header="Часы" Width="126" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
+              <DataGridTextColumn Header="Часы" Width="126" MinWidth="126" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
+              <DataGridTemplateColumn x:Name="ActionsColumn" Header="Действия" Width="110" MinWidth="110" CanUserSort="False">
+               <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                 <Button Content="Изменить" HorizontalAlignment="Center" VerticalAlignment="Center" Height="30" Padding="9,0" Margin="4" Style="{StaticResource Secondary}"
+                          Visibility="{Binding CanEdit, Converter={StaticResource Visible}}"
+                          Command="{Binding DataContext.EditWorkCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                          CommandParameter="{Binding WorkId}"/>
+                </DataTemplate>
+               </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
              </DataGrid.Columns>
             </DataGrid>
             <TextBlock HorizontalAlignment="Center" Margin="0,22" Foreground="{DynamicResource Muted}" Text="{Binding EmptyHint}">

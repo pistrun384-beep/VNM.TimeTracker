@@ -47,11 +47,12 @@ internal static class EditorScenario
             vm.TaskName = state == WorkState.InProgress ? "Проверка" : "Согласование";
             vm.Started = day;
             vm.StateIndex = (int)state;
-            vm.Hours = "1";
+            vm.Hours = state == WorkState.Paused ? "17" : "";
+            Check(!vm.NeedsHours && vm.CanAdd, "no hours needed for active work");
             await vm.AddCommand.ExecuteAsync(null);
             if (duplicate)
                 Check(!vm.SuccessNotice && vm.Message == new DuplicateWork().Message &&
-                    vm.Hours == "1" && vm.Rows.Count() == 1, "duplicate kept input");
+                    vm.Hours == "" && vm.Rows.Count() == 1, "duplicate kept input");
             else Check(vm.SuccessNotice && !vm.HasUnsavedInput && vm.EmployeeText == "" && vm.TypeText == "", "create " + state);
         }
 
@@ -68,6 +69,8 @@ internal static class EditorScenario
         if (openRow == null) vm.EditWorkCommand.Execute(first);
         else await openRow(first);
         Check(vm.Editing && vm.TaskName == "Проверка", "load active");
+        Check(vm.OriginalWork?.Hours == 0 && vm.Hours == "", "active work has no hours");
+        vm.StateIndex = (int)WorkState.Completed;
         vm.Hours = "2,5";
         await Switch(UserRole.Manager);
         Check(!vm.Editing && vm.EmployeeText == "" && vm.TaskName == "", "private edit");
@@ -83,7 +86,7 @@ internal static class EditorScenario
         await Close(false);
         await Switch(UserRole.Engineer);
         vm.EditWorkCommand.Execute(second);
-        Check(vm.OriginalWork?.State == WorkState.Paused, "load paused");
+        Check(vm.OriginalWork is { State: WorkState.Paused, Hours: 0 }, "load paused");
         vm.StateIndex = (int)WorkState.Cancelled;
         vm.Finished = day;
         await vm.AddCommand.ExecuteAsync(null);

@@ -15,6 +15,7 @@ internal static partial class Program
         var original = window.DataContext;
         bool originalTheme = app.Dark;
         var list = (ListBox)window.FindName("OrderList");
+        var refreshGlyph = (TextBlock)window.FindName("RefreshGlyph");
         var frames = new GifBitmapEncoder();
         string? temp = Environment.GetEnvironmentVariable("RUNNER_TEMP");
         string? output = temp == null ? null : Directory.CreateDirectory(Path.Combine(temp, "desktop-ui")).FullName;
@@ -90,6 +91,8 @@ internal static partial class Program
                         Task read = refresh ? vm.RefreshCommand.ExecuteAsync(null) : vm.RoleChange;
                         await Layout(window);
                         var surface = (Border)list.Template.FindName("ListSurface", list);
+                        Require(refreshGlyph.RenderTransform is RotateTransform { HasAnimatedProperties: true } &&
+                            Equals(refreshGlyph.Foreground, window.FindResource("Accent")), "Loading stays inside refresh button");
                         Require(vm.Busy && list.IsVisible && !list.IsEnabled && vm.EmptyHint == "Загрузка…" &&
                             Equals(surface.Background, window.FindResource("Surface")), "Themed list during delayed read");
                         if (data.Length > 0) Capture();

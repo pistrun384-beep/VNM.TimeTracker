@@ -14,6 +14,12 @@ public static class ReportWorkbook
 {
     private static readonly XNamespace Sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private const string Relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(
+            System.Text.Unicode.UnicodeRanges.BasicLatin, System.Text.Unicode.UnicodeRanges.Cyrillic)
+    };
     private const int MaxBodyRows = 1_048_576 - 4;
 
     public static string FileName(bool isDemo) =>
@@ -39,7 +45,7 @@ public static class ReportWorkbook
                 System.Text.Json.JsonSerializer.Serialize(file, new
                 {
                     isDemo, filter = caption, totalHours = orders.Sum(o => o.TotalHours), orders
-                });
+                }, JsonOptions);
             else if (format == ".xml")
                 WriteXml(file, orders, caption, isDemo);
             else using (var zip = new ZipArchive(file, ZipArchiveMode.Create))

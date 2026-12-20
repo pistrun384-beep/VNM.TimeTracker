@@ -95,10 +95,24 @@ internal static partial class Program
                 Require(Text(window).Contains("Исполнитель"), "Engineer page");
                 var employeeEntry = (TextBox)window.FindName("EmployeeEntry");
                 var typeEntry = (TextBox)window.FindName("TypeEntry");
-                var employeeList = (ComboBox)window.FindName("EmployeeList");
-                var typeList = (ComboBox)window.FindName("TypeList");
+                var employeeList = (DirectoryPicker)window.FindName("EmployeeList");
+                var typeList = (DirectoryPicker)window.FindName("TypeList");
                 Require(Text(window).Contains("Введите ФИО исполнителя") && Text(window).Contains("Введите тип работы"),
                     "Both placeholders visible in empty form");
+                var kinds = DirectoryPicker.Choices(new[] { new WorkType(74, "Ядро"), new WorkType(55, "Анализ") });
+                Require(kinds[0].Label == "Анализ · ID 55" && kinds[1].Label == "Ядро · ID 74" &&
+                    DirectoryPicker.Matches(kinds[0].Label, "НАЛ"), "Alphabetical types, partial match and visible IDs");
+                var namesake = vm.Engineers.Last() with { FullName = "Иванов", DepartmentName = "Отдел Б" };
+                var people = DirectoryPicker.Choices(new[] { namesake, namesake with { Id = 900, DepartmentName = "Отдел А" } });
+                Require(people[0].Label == "Иванов · Отдел А · ID 900" && Equals(people[1].Value, namesake) &&
+                    DirectoryPicker.Matches(people[0].Label, "отдел а"), "Namesakes keep identity and department");
+                employeeList.MenuPopup.IsOpen = true;
+                await Layout(window);
+                employeeList.Search.Text = "Нет такого сотрудника 999";
+                Require(employeeList.Results.Items.Count == 0 && vm.Executor == null && vm.EmployeeText == "",
+                    "Search does not create an employee");
+                employeeList.MenuPopup.IsOpen = false;
+                await Layout(window);
                 employeeList.SelectedItem = vm.Engineers.Last();
                 Require(!vm.CanAdd && !Text(window).Contains("Выберите тип работы."), "No type reminder");
                 typeList.SelectedItem = vm.Types.Last();
@@ -109,7 +123,7 @@ internal static partial class Program
                 typeEntry.Text = "Новая операция";
                 await Layout(window);
                 Require(vm.Executor == null && vm.SelectedType == null &&
-                    employeeList.SelectedIndex == -1 && typeList.SelectedIndex == -1 &&
+                    employeeList.SelectedItem == null && typeList.SelectedItem == null &&
                     vm.EmployeeText == employeeEntry.Text && vm.TypeText == typeEntry.Text,
                     "Typing clears stale selection in both lists");
                 employeeList.SelectedItem = vm.Engineers.Last();
@@ -118,6 +132,17 @@ internal static partial class Program
                 const string draftName = "Проверка чертежей";
                 vm.TaskName = draftName;
                 vm.Started = vm.Finished = new DateTime(2026, 12, 12);
+                var hours = (TextBox)window.FindName("WorkHours");
+                var hoursX = hours.TranslatePoint(new Point(), window).X;
+                foreach (var state in new[] { WorkState.InProgress, WorkState.Paused, WorkState.Cancelled })
+                {
+                    vm.StateIndex = (int)state;
+                    await Layout(window);
+                    Require(hours.IsVisible && !hours.IsEnabled && vm.CanAdd && hours.TranslatePoint(new Point(), window).X == hoursX, "No hours required for " + state);
+                }
+                vm.StateIndex = (int)WorkState.Completed;
+                await Layout(window);
+                Require(hours.IsVisible && hours.IsEnabled && !vm.CanAdd, "Completion requires hours");
                 vm.Hours = "2,5";
                 var list = (ListBox)window.FindName("OrderList");
                 list.SelectedItem = vm.Items.Single(o => o.Number == "1");
@@ -207,8 +232,11 @@ internal static partial class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 88m && vm.Summary.SelectedCount == 1, "Order drilldown");
                 Require(vm.Dashboard.CompletedCount == 4 && vm.Dashboard.Hours == "90,5 ч", "Independent overview");
-                var panel = (Expander)window.FindName("CompareHours");
-                panel.IsExpanded = true;
+                var panel = (ToggleButton)window.FindName("CompareHours");
+                var ordersToggle = (ToggleButton)window.FindName("OrderChoiceToggle");
+                Require(panel.TranslatePoint(new Point(), window).Y == ordersToggle.TranslatePoint(new Point(), window).Y,
+                    "Comparison and order selection share a row");
+                panel.IsChecked = true;
                 await Layout(window);
                 var estimate = (TextBox)window.FindName("EstimateHours");
                 var result = (TextBlock)window.FindName("ComparisonResult");
@@ -231,7 +259,7 @@ internal static partial class Program
                 vm.Summary.SelectAllCommand.Execute(null);
                 Require(!vm.Summary.CanCompare && vm.Summary.Estimate == "" && vm.Summary.TotalHours == 90.5m,
                     "No cross-order estimate, unchanged totals");
-                panel.IsExpanded = false;
+                panel.IsChecked = false;
                 vm.RoleIndex = 0;
                 await vm.RoleChange;
                 vm.Number = "T-EDITOR";
@@ -259,6 +287,7 @@ internal static partial class Program
                 EditorScenario.Export(vm, true);
                 await CheckChoices();
                 await CheckDesktopReview();
+                await CheckReviewRequests(window, app);
                 Console.WriteLine("OK: WPF demo, two palettes, three roles, 88 / 90.5 h and order selection.");
                 app.Shutdown(0);
             }
@@ -631,17 +660,25 @@ internal static partial class Program
                 try
                 {
                     ReportWorkbook.Save(UserRole.Economist, target, snapshot, "Фильтр & тест", true);
+                    string raw = File.ReadAllText(target);
+                    Require(raw.Contains("Фильтр") && raw.Contains('\n'), "Readable Cyrillic and line breaks in " + ext);
+                    var expected = snapshot.SelectMany(o => o.Rows).Select(r => (r.Work.Id, r.Work.Hours));
                     if (ext == ".json")
                     {
                         using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(target));
                         var root = json.RootElement;
-                        Require(root.GetProperty("totalHours").GetDecimal() == 2.5m &&
+                        var actual = root.GetProperty("orders").EnumerateArray()
+                            .SelectMany(o => o.GetProperty("Rows").EnumerateArray())
+                            .Select(r => r.GetProperty("Work"))
+                            .Select(w => (w.GetProperty("Id").GetInt32(), w.GetProperty("Hours").GetDecimal()));
+                        Require(expected.SequenceEqual(actual) && root.GetProperty("totalHours").GetDecimal() == summary.TotalHours &&
                             root.GetProperty("orders").GetArrayLength() == 2 && root.GetProperty("isDemo").GetBoolean(), "JSON");
                     }
                     else
                     {
                         var xml = XDocument.Load(target);
-                        Require(xml.Descendants("Work").Count() == 1 && (decimal?)xml.Root!.Attribute("totalHours") == 2.5m &&
+                        var actual = xml.Descendants("Work").Select(w => ((int)w.Attribute("id")!, (decimal)w.Element("Hours")!));
+                        Require(expected.SequenceEqual(actual) && (decimal?)xml.Root!.Attribute("totalHours") == summary.TotalHours &&
                             xml.Root.Element("Filter")!.Value == "Фильтр & тест", "XML");
                     }
                 }
@@ -701,8 +738,9 @@ internal static partial class Program
                 : Task.FromResult<IReadOnlyList<OrderReport>>(data));
         }
         Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
+        public WorkType[] TaskTypes { get; set; } = [new(1, "КД"), new(2, "Архив")];
         Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
-            Task.FromResult<IReadOnlyList<WorkType>>([new(1, "КД"), new(2, "Архив")]);
+            Task.FromResult<IReadOnlyList<WorkType>>(TaskTypes);
         public Task<IReadOnlyList<Work>> ListAsync(string number) => PendingJournal ?? (FailJournal
             ? throw new IOException("private detail")
             : Task.FromResult<IReadOnlyList<Work>>(data.Single(r => r.Order.Number == number)
