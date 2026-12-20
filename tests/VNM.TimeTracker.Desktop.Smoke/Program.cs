@@ -255,6 +255,14 @@ internal static partial class Program
         var left = Position(list);
         var right = Position(journal);
         bool Stable() => Position(list) == left && Position(journal) == right;
+        var elapsed = new System.Diagnostics.Stopwatch();
+        void CheckWarning(string step, bool correctText)
+        {
+            string details = $"{step} after {elapsed.ElapsedMilliseconds} ms";
+            Require(correctText, $"{details}: message changed (empty={vm.Message.Length == 0}, busy={vm.Busy})");
+            Require(notice.IsVisible, $"{details}: notice hidden, window visible={window.IsVisible}");
+            Require(Stable(), $"{details}: list {left} -> {Position(list)}, journal {right} -> {Position(journal)}");
+        }
         vm.Number = "1";
         vm.Title = "Проверка";
         vm.Designation = "КД";
@@ -278,16 +286,16 @@ internal static partial class Program
         Require(ring.StrokeDashOffset > ring.StrokeDashArray[0] / 4 && ring.StrokeDashOffset < ring.StrokeDashArray[0] && ring.IsVisible, "Notice ring drains");
         await vm.CreateCommand.ExecuteAsync(null);
         Require(ring.StrokeDashOffset < ring.StrokeDashArray[0] / 4, "Repeated notice refills the ring");
+        elapsed.Restart();
         await Task.Delay(4800);
         await Layout(window);
-        Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(),
-            "Identical warning restarts the timer");
+        CheckWarning("Identical warning restarts the timer", vm.Message == "Этот номер уже занят.");
         vm.Title = "";
         await vm.CreateCommand.ExecuteAsync(null);
+        elapsed.Restart();
         await Task.Delay(4800);
         await Layout(window);
-        Require(notice.IsVisible && vm.Message.Contains("Заполните") && Stable(),
-            "Older timer cannot hide a new warning");
+        CheckWarning("Older timer cannot hide a new warning", vm.Message.Contains("Заполните"));
         await Task.Delay(3400);
         await Layout(window);
         Require(!notice.IsVisible && vm.Message == "" && Stable() && vm.Number == "1",

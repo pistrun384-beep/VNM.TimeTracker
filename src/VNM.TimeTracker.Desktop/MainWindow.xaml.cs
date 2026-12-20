@@ -10,7 +10,7 @@ namespace VNM.TimeTracker.Desktop;
 
 public partial class MainWindow : Window
 {
-    private readonly DispatcherTimer noticeTimer = new();
+    private DispatcherTimer? noticeTimer;
     private int noticeVersion;
     private readonly bool isDemo;
     private bool exporting;
@@ -37,9 +37,12 @@ public partial class MainWindow : Window
         // WPF expresses dash lengths in units of the stroke thickness.
         double circumference = Math.PI * (NoticeRing.Width - NoticeRing.StrokeThickness) / NoticeRing.StrokeThickness;
         NoticeRing.StrokeDashArray = new System.Windows.Media.DoubleCollection { circumference, circumference };
-        noticeTimer.Tick += (_, _) =>
+        void ExpireNotice(object? sender, EventArgs args)
         {
-            noticeTimer.Stop();
+            if (sender is not DispatcherTimer timer) return;
+            timer.Stop();
+            if (!ReferenceEquals(timer, noticeTimer)) return;
+            noticeTimer = null;
             if (!SystemParameters.ClientAreaAnimation || !Notice.IsVisible)
             {
                 model.DismissCommand.Execute(null);
@@ -53,19 +56,22 @@ public partial class MainWindow : Window
                 if (version == noticeVersion) model.DismissCommand.Execute(null);
             };
             Notice.BeginAnimation(OpacityProperty, fade);
-        };
+        }
         model.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(model.Editing) && model.Editing)
                 Dispatcher.InvokeAsync(() => EditorCard.BringIntoView(), DispatcherPriority.Loaded);
             if (e.PropertyName != nameof(model.Message) && e.PropertyName != nameof(model.Busy)) return;
             noticeVersion++;
-            noticeTimer.Stop();
+            noticeTimer?.Stop();
+            noticeTimer = null;
             NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, null);
             Notice.BeginAnimation(OpacityProperty, null);
             if (model.Busy || model.Message.Length == 0) return;
             if (Notice.IsVisible) FadeInNotice();
-            noticeTimer.Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7);
+            // An already queued tick must only expire its own notification.
+            noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7) };
+            noticeTimer.Tick += ExpireNotice;
             NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty,
                 new DoubleAnimation(0, circumference, noticeTimer.Interval));
             noticeTimer.Start();
@@ -86,7 +92,7 @@ public partial class MainWindow : Window
                     "Несохранённые данные", MessageBoxButton.YesNo, MessageBoxImage.Warning,
                     MessageBoxResult.No) != MessageBoxResult.Yes;
         };
-        Closed += (_, _) => noticeTimer.Stop();
+        Closed += (_, _) => noticeTimer?.Stop();
         Loaded += async (_, _) => await model.RefreshCommand.ExecuteAsync(null);
     }
 
