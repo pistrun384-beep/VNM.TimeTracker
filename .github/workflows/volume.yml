@@ -1,0 +1,33 @@
+name: Volume
+on:
+  pull_request:
+    paths:
+      - 'tools/Volume/**'
+      - '.github/workflows/volume.yml'
+      - 'src/VNM.TimeTracker.Infrastructure/**'
+      - 'src/VNM.TimeTracker.Application/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  volume:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      db:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: vnm_volume
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Measure and verify 100000 works
+        run: dotnet run --project tools/Volume -c Release -p:TreatWarningsAsErrors=true
+        env:
+          VNM_CONNECTION: Host=127.0.0.1;Database=vnm_volume;Username=postgres;Password=local_ci_only

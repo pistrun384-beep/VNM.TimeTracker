@@ -1,3 +1,4 @@
+using VNM.TimeTracker.Domain;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -13,15 +14,26 @@ public static class ReportWorkbook
 {
     private static readonly XNamespace Sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private const string Relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(
+            System.Text.Unicode.UnicodeRanges.BasicLatin, System.Text.Unicode.UnicodeRanges.Cyrillic)
+    };
     private const int MaxBodyRows = 1_048_576 - 4;
 
     public static string FileName(bool isDemo) =>
         $"{(isDemo ? "ДЕМО_" : "")}ВНМ_Трудозатраты_{DateTime.Now:yyyy-MM-dd_HH-mm}";
 
-    public static void Save(string path, IReadOnlyList<OrderReport> orders, string caption, bool isDemo)
+    public static void Save(UserRole role, string path, IReadOnlyList<OrderReport> orders, string caption, bool isDemo,
+        Action<Action>? authorizeCommit = null)
     {
+        Access.Demand(role, Operation.Export);
+        var format = Path.GetExtension(path).ToLowerInvariant();
+        if (format is not (".xlsx" or ".json" or ".xml")) throw new InvalidDataException("Неизвестный формат.");
         string prefix = isDemo ? "ДЕМО · учебные данные   /   " : "";
-        if (orders.Count > MaxBodyRows || orders.Sum(o => (long)o.Rows.Count) > MaxBodyRows)
+        long rowCount = format == ".xlsx" ? orders.Sum(o => (long)o.Rows.Count) : 0;
+        if (format == ".xlsx" && (orders.Count > MaxBodyRows || rowCount > MaxBodyRows))
             throw new InvalidDataException("Слишком много строк для Excel. Сократите период или число заказов.");
 
         // Finish the archive before replacing any existing report.
@@ -29,26 +41,36 @@ public static class ReportWorkbook
         try
         {
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
+            if (format == ".json")
+                System.Text.Json.JsonSerializer.Serialize(file, new
+                {
+                    isDemo, filter = caption, totalHours = orders.Sum(o => o.TotalHours), orders
+                }, JsonOptions);
+            else if (format == ".xml")
+                WriteXml(file, orders, caption, isDemo);
+            else using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
             {
+                decimal totalHours = orders.Sum(o => o.TotalHours);
                 WritePackage(zip);
                 WriteSheet(zip, 1, prefix + "ВНМ   /   Трудозатраты по заказам", caption,
-                    [26, 22, 42, 18, 16, 18],
+                    [25, 24, 46, 18, 14, 21],
                     ["№ заказа", "Обозначение", "Название", "Статус", "Работ", "Часы"],
                     orders.Select(o => new object?[] { o.Order.Number, o.Order.Designation, o.Order.Name,
                         o.Order.IsCompleted ? "Закрыт" : "Открыт", o.Rows.Count, o.TotalHours }),
-                    ["Итого по выгрузке", null, null, null, orders.Sum(o => o.Rows.Count), orders.Sum(o => o.TotalHours)]);
+                    ["Итого по выгрузке", null, null, null, rowCount, totalHours]);
 
                 WriteSheet(zip, 2, prefix + "ВНМ   /   Завершённые работы", caption,
-                    [26, 32, 46, 34, 27, 26, 17, 17, 16],
+                    [23, 31, 42, 33, 25, 24, 17, 17, 21],
                     ["№ заказа", "Заказ", "Работа", "Исполнитель", "Подразделение", "Тип работы",
                         "Начало", "Окончание", "Часы"],
                     orders.SelectMany(o => o.Rows.Select(r => new object?[] { o.Order.Number, o.Order.Name,
                         r.Work.Name, r.EmployeeName, r.DepartmentName, r.WorkTypeName, r.Work.Started,
                         r.Work.Finished, r.Work.Hours })),
-                    ["Итого по выгрузке", null, null, null, null, null, null, null, orders.Sum(o => o.TotalHours)]);
+                    ["Итого по выгрузке", null, null, null, null, null, null, null, totalHours]);
             }
-            File.Move(temp, path, overwrite: true);
+            void Commit() => File.Move(temp, path, overwrite: true);
+            if (authorizeCommit == null) Commit();
+            else authorizeCommit(Commit);
         }
         finally
         {
@@ -62,6 +84,8 @@ public static class ReportWorkbook
         using var stream = zip.CreateEntry($"xl/worksheets/sheet{index}.xml").Open();
         using var xml = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(false) });
         xml.WriteStartElement("worksheet", Sheet.NamespaceName);
+        new XElement(Sheet + "sheetPr", new XElement(Sheet + "pageSetUpPr",
+            new XAttribute("fitToPage", 1))).WriteTo(xml);
         new XElement(Sheet + "sheetViews",
             new XElement(Sheet + "sheetView", new XAttribute("workbookViewId", 0), new XAttribute("showGridLines", 0),
                 new XElement(Sheet + "pane", new XAttribute("ySplit", 3), new XAttribute("topLeftCell", "A4"),
@@ -72,42 +96,59 @@ public static class ReportWorkbook
 
         int line = 0;
         xml.WriteStartElement("sheetData", Sheet.NamespaceName);
-        Row([title], 1, 32);
-        Row([caption], 2, 28);
-        Row(headers, 3, 26);
+        // Excel does not auto-fit merged cells. Allow for explicit breaks and word wrapping.
+        int capacity = widths.Sum() * 2 / 3;
+        int lines = caption.ReplaceLineEndings("\n").Split('\n').Sum(t => Math.Max(1, (t.Length + capacity - 1) / capacity));
+        Row([title], 1, 24);
+        Row([caption], 2, Math.Min(409, 8 + 17 * lines));
+        Row(headers, 3, 30);
         foreach (var record in records) Row(record, 0);
         Row(total, 4, 25);
         xml.WriteEndElement();
 
         char last = (char)('A' + widths.Length - 1);
-        if (line > 4)
-            new XElement(Sheet + "autoFilter", new XAttribute("ref", $"A3:{last}{line - 1}")).WriteTo(xml);
+        new XElement(Sheet + "autoFilter", new XAttribute("ref", $"A3:{last}{line - 1}")).WriteTo(xml);
         new XElement(Sheet + "mergeCells", new XAttribute("count", 2),
             new XElement(Sheet + "mergeCell", new XAttribute("ref", $"A1:{last}1")),
             new XElement(Sheet + "mergeCell", new XAttribute("ref", $"A2:{last}2"))).WriteTo(xml);
+        new XElement(Sheet + "pageSetup", new XAttribute("orientation", "landscape"),
+            new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)).WriteTo(xml);
         xml.WriteEndElement();
 
         void Row(object?[] values, int style, int height = 0)
         {
-            var row = new XElement(Sheet + "row", new XAttribute("r", ++line));
-            if (height > 0) row.Add(new XAttribute("ht", height), new XAttribute("customHeight", 1));
+            xml.WriteStartElement("row", Sheet.NamespaceName);
+            string rowNumber = XmlConvert.ToString(++line);
+            xml.WriteAttributeString("r", rowNumber);
+            if (height > 0)
+            {
+                xml.WriteAttributeString("ht", XmlConvert.ToString(height));
+                xml.WriteAttributeString("customHeight", "1");
+            }
             for (int i = 0; i < values.Length; i++)
             {
-                var cell = new XElement(Sheet + "c", new XAttribute("r", $"{(char)('A' + i)}{line}"));
+                xml.WriteStartElement("c", Sheet.NamespaceName);
+                xml.WriteAttributeString("r", $"{(char)('A' + i)}{rowNumber}");
                 object? value = values[i];
-                int format = style;
+                // Body styles come in light/alternate pairs. Order numbers always remain text.
+                int format = style switch
+                {
+                    0 => (value switch { DateOnly => 5, decimal => 9, int or long => 11, _ => 7 }) + (line & 1),
+                    4 when value is decimal => 13,
+                    4 when value is int or long => 14,
+                    _ => style
+                };
                 if (value is DateOnly date)
                 {
                     if (date.Year >= 1900)
                     {
-                        format = 5;
                         // Excel reserves serial 60 for the nonexistent 29 February 1900.
                         value = date.DayNumber - new DateOnly(1899, 12, 31).DayNumber +
                             (date >= new DateOnly(1900, 3, 1) ? 1 : 0);
                     }
                     else value = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
                 }
-                cell.Add(new XAttribute("s", format));
+                xml.WriteAttributeString("s", XmlConvert.ToString(format));
                 if (value is string text)
                 {
                     if (text.Length > 32767)
@@ -117,14 +158,23 @@ public static class ReportWorkbook
                     {
                         throw new InvalidDataException("Отчёт содержит недопустимые управляющие символы.");
                     }
-                    cell.Add(new XAttribute("t", "inlineStr"),
-                        new XElement(Sheet + "is", new XElement(Sheet + "t",
-                            new XAttribute(XNamespace.Xml + "space", "preserve"), text)));
+                    xml.WriteAttributeString("t", "inlineStr");
+                    xml.WriteStartElement("is", Sheet.NamespaceName);
+                    xml.WriteStartElement("t", Sheet.NamespaceName);
+                    xml.WriteAttributeString("xml", "space", XNamespace.Xml.NamespaceName, "preserve");
+                    xml.WriteString(text);
+                    xml.WriteEndElement();
+                    xml.WriteEndElement();
                 }
-                else if (value != null) cell.Add(new XElement(Sheet + "v", value));
-                row.Add(cell);
+                else if (value != null)
+                {
+                    xml.WriteStartElement("v", Sheet.NamespaceName);
+                    xml.WriteValue(value);
+                    xml.WriteEndElement();
+                }
+                xml.WriteEndElement();
             }
-            row.WriteTo(xml);
+            xml.WriteEndElement();
         }
     }
 
@@ -167,12 +217,19 @@ public static class ReportWorkbook
               <Relationship Id="rId3" Type="{Relations}/styles" Target="styles.xml"/>
             </Relationships>
             """);
+        static string Style(int font, int fill, int border, int number, string alignment, bool wrap = false) => $"""
+            <xf xfId="0" fontId="{font}" fillId="{fill}" borderId="{border}" numFmtId="{number}"
+                applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1">
+              <alignment horizontal="{alignment}" vertical="center" wrapText="{(wrap ? 1 : 0)}"/>
+            </xf>
+            """;
+
         Part("xl/styles.xml", $"""
             <styleSheet xmlns="{Sheet}">
               <numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/></numFmts>
               <fonts count="4">
                 <font><sz val="11"/><color rgb="FF142B49"/><name val="Calibri"/></font>
-                <font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+                <font><b/><sz val="14"/><color rgb="FF123762"/><name val="Calibri"/></font>
                 <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
                 <font><b/><sz val="11"/><color rgb="FF104790"/><name val="Calibri"/></font>
               </fonts>
@@ -180,21 +237,72 @@ public static class ReportWorkbook
                 <fill><patternFill patternType="none"/></fill>
                 <fill><patternFill patternType="gray125"/></fill>
                 <fill><patternFill patternType="solid"><fgColor rgb="FF0B2449"/></patternFill></fill>
-                <fill><patternFill patternType="solid"><fgColor rgb="FF125CBF"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FFF1F6FC"/></patternFill></fill>
                 <fill><patternFill patternType="solid"><fgColor rgb="FFE4EFFF"/></patternFill></fill>
               </fills>
-              <borders count="1"><border/></borders>
+              <borders count="3">
+                <border/>
+                <border><bottom style="thin"><color rgb="FFD3E0ED"/></bottom></border>
+                <border><top style="medium"><color rgb="FF214B79"/></top></border>
+              </borders>
               <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-              <cellXfs count="6">
-                <xf xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
-                <xf xfId="0" fontId="1" fillId="2" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" indent="1" horizontal="left"/></xf>
-                <xf xfId="0" fillId="4" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
-                <xf xfId="0" fontId="2" fillId="3" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
-                <xf xfId="0" fontId="3" fillId="4" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
-                <xf xfId="0" numFmtId="164" applyNumberFormat="1"/>
+              <cellXfs count="15">
+                <xf xfId="0" numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+                {Style(1, 0, 0, 0, "left")}
+                {Style(0, 0, 0, 0, "left", true)}
+                {Style(2, 2, 0, 0, "left", true)}
+                {Style(3, 4, 2, 0, "left")}
+                {Style(0, 0, 1, 164, "center")}
+                {Style(0, 3, 1, 164, "center")}
+                {Style(0, 0, 1, 0, "left", true)}
+                {Style(0, 3, 1, 0, "left", true)}
+                {Style(0, 0, 1, 2, "right")}
+                {Style(0, 3, 1, 2, "right")}
+                {Style(0, 0, 1, 1, "right")}
+                {Style(0, 3, 1, 1, "right")}
+                {Style(3, 4, 2, 2, "right")}
+                {Style(3, 4, 2, 1, "right")}
               </cellXfs>
               <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
             </styleSheet>
             """);
+    }
+
+    private static void WriteXml(Stream file, IReadOnlyList<OrderReport> orders, string caption, bool demo)
+    {
+        try
+        {
+            using var xml = XmlWriter.Create(file, new XmlWriterSettings { Indent = true });
+            xml.WriteStartElement("Report");
+            xml.WriteAttributeString("isDemo", XmlConvert.ToString(demo));
+            xml.WriteAttributeString("totalHours", XmlConvert.ToString(orders.Sum(o => o.TotalHours)));
+            xml.WriteElementString("Filter", caption);
+            foreach (var o in orders)
+            {
+                xml.WriteStartElement("Order");
+                xml.WriteAttributeString("number", o.Order.Number);
+                xml.WriteAttributeString("totalHours", XmlConvert.ToString(o.TotalHours));
+                xml.WriteAttributeString("isCompleted", XmlConvert.ToString(o.Order.IsCompleted));
+                xml.WriteElementString("Designation", o.Order.Designation);
+                xml.WriteElementString("Name", o.Order.Name);
+                foreach (var row in o.Rows)
+                {
+                    var w = row.Work;
+                    xml.WriteStartElement("Work");
+                    xml.WriteAttributeString("id", XmlConvert.ToString(w.Id));
+                    xml.WriteElementString("Name", w.Name);
+                    xml.WriteElementString("Employee", row.EmployeeName);
+                    xml.WriteElementString("Department", row.DepartmentName);
+                    xml.WriteElementString("Type", row.WorkTypeName);
+                    xml.WriteElementString("Started", w.Started.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    xml.WriteElementString("Finished", w.Finished?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    xml.WriteElementString("Hours", XmlConvert.ToString(w.Hours));
+                    xml.WriteEndElement();
+                }
+                xml.WriteEndElement();
+            }
+            xml.WriteEndElement();
+        }
+        catch (ArgumentException) { throw new InvalidDataException("Проверьте недопустимые символы XML."); }
     }
 }

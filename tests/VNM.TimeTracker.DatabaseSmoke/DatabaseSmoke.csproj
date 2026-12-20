@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../VNM.TimeTracker.Desktop.Smoke/EditorScenario.cs" Link="EditorScenario.cs" />
     <ProjectReference Include="../../src/VNM.TimeTracker.Desktop/VNM.TimeTracker.Desktop.csproj" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,12 @@ using VNM.TimeTracker.Application;
 using VNM.TimeTracker.Domain;
 using VNM.TimeTracker.Infrastructure;
 
+if (args is ["--check-report", ..])
+{
+    Environment.ExitCode = ReportCheck.Run(args);
+    return;
+}
+
 if (args is ["--local"])
 {
     var user = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("VNM_CONNECTION")
@@ -60,19 +66,56 @@ if (args[0] != "--local" && new NpgsqlConnectionStringBuilder(Environment.GetEnv
 if (args[0] == "--verify")
 {
     var reader = new PostgresServices();
-    var orders = await reader.ListAsync();
-    var works = await reader.ListAsync("1");
+    var orders = await reader.ListAsync(UserRole.Manager);
+    var works = await reader.JournalAsync(UserRole.Manager, "1");
     var employees = await ((IEmployeeService)reader).ListAsync();
     var workTypes = await ((IWorkTypeService)reader).ListAsync();
-    var saved = await reader.BuildAsync(["1", "2", "3"]);
-    if (!orders.Any(o => o.Number == "1" && o.IsCompleted) || works.Count != 3 ||
-        saved.Count != 3 || saved[0].Rows.Count != 3 || saved[0].TotalHours != 88m ||
-        saved[1].TotalHours != 2.5m || saved[1].Rows.Count != 1 || saved[2].Rows.Count != 0 || saved[2].TotalHours != 0m ||
-        !(await reader.ListAsync("2")).Any(w => w.State == WorkState.Cancelled && w.Hours == 1m) || saved[0].Rows.Any(r => string.IsNullOrWhiteSpace(r.EmployeeName)) ||
+    var saved = await reader.BuildAsync(UserRole.Economist, ["1", "2", "3"]);
+    var byNumber = new Dictionary<string, OrderReport>();
+    foreach (var report in saved)
+        if (!byNumber.TryAdd(report.Order.Number, report))
+            throw new InvalidOperationException("Duplicate order in initial report.");
+    if (!byNumber.TryGetValue("1", out var reactorReport) ||
+        !byNumber.TryGetValue("2", out var otherReport) ||
+        !byNumber.TryGetValue("3", out var emptyReport) ||
+        !orders.Any(o => o.Number == "1" && o.IsCompleted) || works.Count != 3 ||
+        saved.Count != 3 || reactorReport.Rows.Count != 3 || reactorReport.TotalHours != 88m ||
+        !reactorReport.Rows.Any(r => r.Work.Name == "Передача КД в архив" &&
+            r.WorkTypeName == "Передача в архив" && r.Work.Hours == 4m) ||
+        otherReport.TotalHours != 2.5m || otherReport.Rows.Count != 1 || emptyReport.Rows.Count != 0 || emptyReport.TotalHours != 0m ||
+        !(await reader.JournalAsync(UserRole.Manager, "2")).Any(w => w.Work.State == WorkState.Cancelled && w.Work.Hours == 1m) || reactorReport.Rows.Any(r => string.IsNullOrWhiteSpace(r.EmployeeName)) ||
         employees.Count != 3 || employees.All(e => e.Role != UserRole.Engineer) ||
         employees.Any(e => !e.IsActive) || workTypes.Count != 2 ||
         workTypes.Any(t => t.Id <= 0 || string.IsNullOrWhiteSpace(t.Name)))
         throw new InvalidOperationException("Persistence or directory check failed.");
+    var expected = saved.ToDictionary(o => o.Order.Number, o => (o.Rows.Count, o.TotalHours));
+    bool MatchesBaseline(IEnumerable<OrderReport> reports)
+    {
+        var seen = new HashSet<string>();
+        foreach (var item in reports)
+        {
+            if (!seen.Add(item.Order.Number) || !expected.TryGetValue(item.Order.Number, out var baseline) ||
+                baseline != (item.Rows.Count, item.TotalHours)) return false;
+        }
+        return seen.Count == expected.Count;
+    }
+    if (!expected.ContainsKey("3") || MatchesBaseline(saved.Where(o => o.Order.Number != "3")) ||
+        MatchesBaseline([reactorReport, otherReport, otherReport]) || !MatchesBaseline(saved.Reverse()))
+        throw new InvalidOperationException("Empty order or duplicate check failed.");
+    Console.WriteLine("OK: missing empty order and duplicate rejected, reordered report accepted.");
+
+    // The verified read above warms up EF. Measure real PostgreSQL reads separately from WPF.
+    var times = new double[7];
+    for (int i = 0; i < times.Length; i++)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var sample = await reader.BuildAsync(UserRole.Economist, ["1", "2", "3"]);
+        times[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        if (!MatchesBaseline(sample))
+            throw new InvalidOperationException("Unexpected report during measurement.");
+    }
+    Array.Sort(times);
+    Console.WriteLine($"PERF BuildAsync PostgreSQL (3 orders, 4 rows, median of 7): {times[3]:F2} ms");
     Console.WriteLine("OK: new process read orders, employees, work types and 88 / 90.5 hours.");
     return;
 }
@@ -87,18 +130,19 @@ if ((await ((IEmployeeService)service).ListAsync()).Count < 3 || (await ((IWorkT
     throw new InvalidOperationException("Check seed data.");
 if (args[0] == "--test")
 {
-    await service.CreateAsync(new("1", "КД", "Реактор", false));
-    await service.CreateAsync(new("2", "КД", "Другой", false));
-    foreach (var row in Report.Example()) await service.AddAsync(row with { Id = 0 });
-    await service.CreateAsync(new("3", "КД", "Пустой", false));
-    var second = Report.Example()[0] with { Id = 0, OrderNumber = "2", Hours = 2.5m };
-    await service.AddAsync(second);
-    await service.AddAsync(second with { Id = 0, State = WorkState.Cancelled, Hours = 1m });
-    await service.CompleteAsync("1");
+    var example = Report.Example();
+    await service.CreateAsync(UserRole.Manager, Report.ExampleOrder);
+    await service.CreateAsync(UserRole.Manager, new("2", "КД", "Другой", false));
+    foreach (var row in example) await service.AddAsync(UserRole.Engineer, row with { Id = 0 });
+    await service.CreateAsync(UserRole.Manager, new("3", "КД", "Пустой", false));
+    var second = example[0] with { Id = 0, OrderNumber = "2", Hours = 2.5m };
+    await service.AddAsync(UserRole.Engineer, second);
+    await service.AddAsync(UserRole.Engineer, second with { Id = 0, State = WorkState.Cancelled, Hours = 1m });
+    await service.CompleteAsync(UserRole.Manager, "1");
     var rejected = false;
-    try { await service.AddAsync(Report.Example()[0] with { Id = 0 }); }
+    try { await service.AddAsync(UserRole.Engineer, example[0] with { Id = 0 }); }
     catch (InvalidOperationException) { rejected = true; }
-    var report = await new PostgresServices().BuildAsync(["1", "2", "1"]);
+    var report = await service.BuildAsync(UserRole.Economist, ["1", "2", "1"]);
     if (!rejected || report.Count != 2 || report[0].Rows.Count != 3 ||
         report[0].TotalHours != 88m || report[1].TotalHours != 2.5m)
         throw new InvalidOperationException("Acceptance failed.");

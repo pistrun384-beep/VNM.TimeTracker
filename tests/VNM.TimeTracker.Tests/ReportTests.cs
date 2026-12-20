@@ -7,7 +7,9 @@ public class ReportTests
     public void Reactor()
     {
         var rows = Report.Example();
-        Assert.Equal(3, rows.Length);
+        Assert.Equal(new[] { 1, 1, 2 }, rows.Select(w => w.WorkTypeId));
+        Assert.Equal(new[] { 20m, 64m, 4m }, rows.Select(w => w.Hours));
+        Assert.Equal("Передача КД в архив", rows[2].Name);
         Assert.Equal(88m, Report.Total(rows, "1"));
     }
 

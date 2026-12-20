@@ -15,8 +15,10 @@ public sealed class ProductionContextModelSnapshot : ModelSnapshot
         model.Entity("VNM.TimeTracker.Domain.Department", b =>
         {
             b.Property<string>("Name").IsRequired().HasColumnType("text");
+            b.Property<int>("Id").ValueGeneratedOnAdd().UseIdentityAlwaysColumn().HasColumnType("integer");
             b.Property<string>("Code").IsRequired().HasColumnType("text");
             b.HasKey("Name").HasName("Department_pkey");
+            b.HasIndex("Id").IsUnique();
             b.ToTable("Department");
         });
 

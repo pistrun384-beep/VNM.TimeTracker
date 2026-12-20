@@ -11,7 +11,7 @@ public interface IWorkTypeService
 }
 public interface IReportService
 {
-    Task<IReadOnlyList<OrderReport>> BuildAsync(IReadOnlyCollection<string> orderNumbers);
+    Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> orderNumbers);
 }
 public record OrderReport(Order Order, IReadOnlyList<ReportRow> Rows, decimal TotalHours);
 public record ReportRow(Work Work, string EmployeeName, string DepartmentName, string WorkTypeName);
