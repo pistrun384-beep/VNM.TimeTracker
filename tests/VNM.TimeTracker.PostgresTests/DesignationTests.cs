@@ -9,6 +9,50 @@ namespace VNM.TimeTracker.PostgresTests;
 public partial class BusinessTests
 {
     [Fact]
+    public async Task DepartmentIdentityUpgradePreservesKeysCodesAndEmployeeLinks()
+    {
+        await using var admin = ProductionContext.FromEnvironment();
+        var schema = "dept_" + number;
+        var cs = new NpgsqlConnectionStringBuilder(admin.Database.GetConnectionString())
+            { SearchPath = schema, Pooling = false };
+        var create = $"CREATE SCHEMA {schema}";
+        await admin.Database.ExecuteSqlRawAsync(create);
+        try
+        {
+            await using var db = new ProductionContext(new DbContextOptionsBuilder<ProductionContext>()
+                .UseNpgsql(cs.ConnectionString).Options);
+            await db.Database.MigrateAsync("20261218000100_RequiredDesignation");
+            await db.Database.ExecuteSqlRawAsync("""
+                INSERT INTO "Department" ("Name","Code") VALUES ('КБ  Реакторов','КБР');
+                INSERT INTO "Employee" ("FullName","Position","DepartmentName","Role","IsActive")
+                    VALUES ('Тест','Инженер','КБ  Реакторов',1,true);
+                """);
+            var staff = await db.Set<Employee>().AsNoTracking().OrderBy(e => e.Id).ToArrayAsync();
+            await db.Database.MigrateAsync();
+            var old = await db.Set<Department>().AsNoTracking().OrderBy(d => d.Id).ToArrayAsync();
+            Assert.Equal(2, old.Length);
+            Assert.All(old, d => { Assert.True(d.Id > 0); Assert.Equal("КБР", d.Code); });
+            Assert.NotEqual(old[0].Id, old[1].Id);
+            Assert.Contains(old, d => d.Name == "КБ  Реакторов");
+            Assert.Contains(old, d => d.Name == "КБ Реакторов");
+            Assert.Equal(staff, await db.Set<Employee>().AsNoTracking().OrderBy(e => e.Id).ToArrayAsync());
+            var added = new Department("Аналитика", "А");
+            db.Add(added);
+            await db.SaveChangesAsync();
+            Assert.True(added.Id > 0);
+            Assert.DoesNotContain(old, d => d.Id == added.Id);
+            await db.Database.MigrateAsync();
+            Assert.Equal(old, await db.Set<Department>().AsNoTracking()
+                .Where(d => d.Name != added.Name).OrderBy(d => d.Id).ToArrayAsync());
+        }
+        finally
+        {
+            var drop = $"DROP SCHEMA {schema} CASCADE";
+            await admin.Database.ExecuteSqlRawAsync(drop);
+        }
+    }
+
+    [Fact]
     public async Task UpgradeRejectsBlankDesignationWithoutLosingExistingRows()
     {
         await using var admin = ProductionContext.FromEnvironment();

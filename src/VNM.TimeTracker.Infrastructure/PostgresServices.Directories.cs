@@ -18,10 +18,10 @@ public sealed partial class PostgresServices
         return await db.Set<WorkType>().AsNoTracking().OrderBy(t => t.Id).ToListAsync();
     }
 
-    public async Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role)
+    public async Task<IReadOnlyList<DepartmentOption>> DepartmentsAsync(UserRole role)
     {
         Access.Demand(role, Operation.Add);
         await using var db = Open();
-        return await db.Set<Department>().OrderBy(d => d.Name).Select(d => d.Name).ToListAsync();
+        return await db.Set<Department>().OrderBy(d => d.Name).Select(d => new DepartmentOption(d.Id, d.Name)).ToListAsync();
     }
 }

@@ -74,6 +74,7 @@ internal static partial class Program
         vm.TaskName = "Два пробела";
         vm.Hours = "1";
         department.SelectedItem = vm.Departments.Single(d => d == "КБ  Реакторов");
+        Require(vm.DepartmentId == 12, "Exact name resolves ID independent of list order");
         await vm.AddCommand.ExecuteAsync(null);
         Require(service.LastInput?.Department == "КБ  Реакторов", "Picker preserves exact department key");
         window.DataContext = demo;
@@ -91,13 +92,15 @@ internal static partial class Program
         entry.Text = "   ";
         Require(!demo.CanAdd, "Blank department rejected");
         entry.Text = "Отдел  контроля";
-        Require(demo.CanAdd, "Typed department accepted");
+        Require(demo.CanAdd && demo.DepartmentId == null, "Typed department has no invented ID");
         await demo.AddCommand.ExecuteAsync(null);
         await Layout(window);
         Require(demo.SuccessNotice && demo.Total == "100000087,99 ч", "Large total and single department");
         Require(demo.Departments.Contains("Отдел контроля"), "New department available after save");
         demo.Executor = demo.Engineers.Single(e => e.FullName == "Ещё один инженер");
         await Layout(window);
+        Require(demo.DepartmentId == demo.DepartmentOptions.Single(d => d.Name == "Отдел контроля").Id,
+            "Employee resolves saved department ID");
         Require(entry.Text == "Отдел контроля" && !entry.IsEnabled && !department.IsEnabled,
             "Existing department follows employee ID");
         demo.Executor = null;

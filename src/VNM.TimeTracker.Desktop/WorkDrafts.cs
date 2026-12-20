@@ -26,7 +26,18 @@ public partial class MainViewModel
     public bool Editing => OriginalWork != null;
     public string SaveLabel => Editing ? "Сохранить" : "Добавить работу";
 
+    [ObservableProperty] private DepartmentOption[] departmentOptions = [];
     [ObservableProperty] private string[] departments = [];
+    private Dictionary<string, int> departmentIds = new(StringComparer.Ordinal);
+    public int? DepartmentId => departmentIds.TryGetValue(DepartmentText, out var id) ? id : null;
+
+    partial void OnDepartmentOptionsChanged(DepartmentOption[] value)
+    {
+        departmentIds = value.ToDictionary(d => d.Name, d => d.Id, StringComparer.Ordinal);
+        Departments = value.Select(d => d.Name).ToArray();
+        OnPropertyChanged(nameof(DepartmentId));
+    }
+
     [ObservableProperty] private string? department;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(EmployeeOptions))]
     private IReadOnlyList<Employee>? people;
@@ -135,7 +146,7 @@ public partial class MainViewModel
     public WorkType? TypePick { get => SelectedType; set { if (value != null) SelectedType = value; } }
     public bool CanEnterDepartment => Executor == null;
     private bool SameUnit(string left, string right) =>
-        Departments.Contains(right, StringComparer.Ordinal) ? left == right :
+        departmentIds.ContainsKey(right) ? left == right :
         string.Equals(NameKey(left), NameKey(right), StringComparison.OrdinalIgnoreCase);
     private string? EnteredDepartment => string.IsNullOrWhiteSpace(Department) ? null : Department;
     public string DepartmentText
