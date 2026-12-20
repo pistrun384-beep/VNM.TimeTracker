@@ -273,12 +273,13 @@ internal static partial class Program
                 {
                     var journal = (DataGrid)window.FindName("Journal");
                     await Layout(window);
-                    journal.ScrollIntoView(journal.Items[0]);
+                    var button = (Button)window.FindName("EditSelectedWork");
+                    journal.SelectedItem = journal.Items.Cast<object>().Single(row =>
+                        Equals(row.GetType().GetProperty("WorkId")!.GetValue(row), id));
                     await Layout(window);
-                    var button = Descendants<Button>(journal).Single(b => b.IsVisible &&
-                        b.Command == vm.EditWorkCommand && Equals(b.CommandParameter, id));
-                    Require(button.IsEnabled, "Edit action available on active row");
-                    button.Command.Execute(button.CommandParameter);
+                    Require(button.IsVisible && button.IsEnabled && button.Command == vm.EditWorkCommand &&
+                        Equals(button.CommandParameter, id), "External action targets selected work");
+                    ((System.Windows.Automation.Provider.IInvokeProvider)new System.Windows.Automation.Peers.ButtonAutomationPeer(button)).Invoke();
                     await Layout(window);
                     Require(taskEditor.Text == "Проверка" && Text(window).Contains("Сохранить"),
                         "Active row populates visible editor");

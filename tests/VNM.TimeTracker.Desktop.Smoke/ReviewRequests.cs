@@ -100,7 +100,9 @@ internal static partial class Program
         service.PendingReport = Task.FromResult<IReadOnlyList<OrderReport>>([new(order, [rows[0]], 2.5m)]);
         var journal = (DataGrid)window.FindName("Journal");
         var workspace = (ScrollViewer)window.FindName("WorkspaceScroll");
-        var action = journal.Columns.Single(c => Equals(c.Header, "Действия"));
+        var action = (Button)window.FindName("EditSelectedWork");
+        Require(!journal.IsAncestorOf(action) && journal.Columns.All(c => !Equals(c.Header, "Действия")),
+            "One edit button outside the journal");
         window.WindowState = WindowState.Normal;
         window.Width = 1320;
         await Layout(window);
@@ -123,9 +125,10 @@ internal static partial class Program
                         .Select(i => i.Tag).SequenceEqual(new object[] { ".json", ".xml" }), "Explicit export formats");
                     export.ContextMenu.IsOpen = false;
                 }
+                if (role == 1) journal.SelectedIndex = 1;
                 journal.ScrollIntoView(journal.Items[0]);
                 await Layout(window);
-                Require(action.Visibility == (role == 1 ? Visibility.Visible : Visibility.Collapsed), "Action column by role");
+                Require(action.Visibility == (role == 1 ? Visibility.Visible : Visibility.Collapsed), "External edit button by role");
                 Require(Descendants<DataGridColumnHeader>(journal).Where(h => h.Column != null).All(h =>
                     h.HorizontalContentAlignment == HorizontalAlignment.Center &&
                     h.VerticalContentAlignment == VerticalAlignment.Center), "Centered column headers");
@@ -139,17 +142,18 @@ internal static partial class Program
                 if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)
                 {
                     var folder = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(temp, "desktop-ui"));
+                    var card = (Border)((FrameworkElement)journal.Parent).Parent;
                     foreach (int dpi in new[] { 96, 144 })
                     {
-                        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(journal.ActualWidth * dpi / 96),
-                            (int)Math.Ceiling(journal.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
+                        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(card.ActualWidth * dpi / 96),
+                            (int)Math.Ceiling(card.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
                         var visual = new DrawingVisual();
                         // Hidden grid children can extend beyond the viewport in short journals.
-                        var bounds = new Rect(journal.RenderSize);
-                        var brush = new VisualBrush(journal)
+                        var bounds = new Rect(card.RenderSize);
+                        var brush = new VisualBrush(card)
                         {
                             ViewboxUnits = BrushMappingMode.Absolute,
-                            Viewbox = new Rect((Point)VisualTreeHelper.GetOffset(journal), journal.RenderSize)
+                            Viewbox = new Rect((Point)VisualTreeHelper.GetOffset(card), card.RenderSize)
                         };
                         using (var context = visual.RenderOpen())
                             context.DrawRectangle(brush, null, bounds);
@@ -165,9 +169,21 @@ internal static partial class Program
         }
         window.Width = window.MinWidth;
         await Layout(window);
-        journal.ScrollIntoView(journal.Items[1], action);
+        journal.UnselectAll();
+        await Layout(window);
+        Require(action.IsVisible && !action.IsEnabled, "No edit without selection");
+        journal.SelectedIndex = 0;
+        await Layout(window);
+        Require(!action.IsEnabled, "Completed row cannot be edited");
+        journal.SelectedIndex = 1;
+        journal.ScrollIntoView(journal.SelectedItem, journal.Columns[0]);
+        await Layout(window);
+        Require(action.IsEnabled && Equals(action.CommandParameter, 2), "Edit selected work 2");
+        journal.SelectedIndex = 2;
+        action.BringIntoView();
         await Layout(window);
         var narrowViewer = Descendants<ScrollViewer>(journal).First(v => v.ScrollableHeight > 0);
+        var position = action.TranslatePoint(new Point(), window);
         narrowViewer.ScrollToRightEnd();
         await Layout(window);
         var horizontal = Descendants<ScrollBar>(narrowViewer).First(b => b.Orientation == Orientation.Horizontal);
@@ -176,17 +192,17 @@ internal static partial class Program
         var period = Descendants<TextBlock>(journal).First(t => t.Text == "10.12.2026 → 11.12.2026");
         var probe = new TextBlock { Text = period.Text, FontSize = period.FontSize, FontFamily = period.FontFamily };
         probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Require(period.ActualWidth >= probe.DesiredSize.Width && action.ActualWidth >= 110,
-            "Unclipped dates and action at minimum width");
-        await Layout(window);
-        Require(Descendants<Button>(journal).Any(b => b.IsVisible && b.Command == model.EditWorkCommand &&
-            b.CommandParameter is int && b.HorizontalAlignment == HorizontalAlignment.Center), "Action accessible at minimum width");
+        Require(period.ActualWidth >= probe.DesiredSize.Width, "Unclipped dates at minimum width");
+        Require(action.IsVisible && action.IsEnabled && Equals(action.CommandParameter, 3) &&
+            action.TranslatePoint(new Point(), window) == position && position.Y + action.ActualHeight <=
+            journal.TranslatePoint(new Point(), window).Y, "External action stays above journal and follows selection");
 
         staff.MenuPopup.IsOpen = true;
         await Layout(window);
         staff.MenuPopup.IsOpen = false;
         await model.RefreshCommand.ExecuteAsync(null);
         await Layout(window);
+        Require(!action.IsEnabled && journal.SelectedItem == null, "Refresh clears stale edit target");
         Require(workspace.IsEnabled && !staff.MenuPopup.IsOpen && !staff.Results.IsMouseCaptureWithin,
             "No stale picker capture after close and refresh");
         var inner = Descendants<ScrollViewer>(journal).First(v => v.ScrollableHeight > 0);
