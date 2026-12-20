@@ -143,7 +143,8 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
             if (work.EmployeeId != 0 || string.IsNullOrWhiteSpace(name) ||
                 input.Department != null && string.IsNullOrWhiteSpace(input.Department)) throw new ArgumentException();
             var unit = input.Department is { } text
-                ? employees.Values.FirstOrDefault(e => Same(e.DepartmentName, text))?.DepartmentName ?? Clean(text)
+                ? employees.Values.FirstOrDefault(e => e.DepartmentName == text)?.DepartmentName
+                    ?? employees.Values.FirstOrDefault(e => Same(e.DepartmentName, text))?.DepartmentName ?? Clean(text)
                 : null;
             var matches = employees.Values.Where(e => Same(e.FullName, name) &&
                 (unit == null || e.DepartmentName == unit)).ToArray();

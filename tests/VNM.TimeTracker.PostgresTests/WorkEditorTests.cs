@@ -12,6 +12,18 @@ public partial class BusinessTests
     private const string Dept = "КБ Реакторов";
 
     [Fact]
+    public async Task ExactDepartmentKeyWinsBeforeWhitespaceFolding()
+    {
+        await using var db = ProductionContext.FromEnvironment();
+        var chosen = "КБ  " + number;
+        db.AddRange(new Department("КБ " + number, "A"), new Department(chosen, "B"));
+        await db.SaveChangesAsync();
+        await service.CreateAsync(UserRole.Manager, OrderData);
+        await service.CreateWorkAsync(Writer, new(Row with { EmployeeId = 0 }, number, Department: chosen));
+        Assert.Equal(chosen, Assert.Single(await service.JournalAsync(Writer, number)).DepartmentName);
+    }
+
+    [Fact]
     public async Task NewDepartmentsAreRequiredSharedAndTransactional()
     {
         await service.CreateAsync(UserRole.Manager, OrderData);

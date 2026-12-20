@@ -134,9 +134,10 @@ public partial class MainViewModel
     public Employee? EmployeePick { get => Executor; set { if (value != null) Executor = value; } }
     public WorkType? TypePick { get => SelectedType; set { if (value != null) SelectedType = value; } }
     public bool CanEnterDepartment => Executor == null;
-    private static bool SameUnit(string left, string right) =>
+    private bool SameUnit(string left, string right) =>
+        Departments.Contains(right, StringComparer.Ordinal) ? left == right :
         string.Equals(NameKey(left), NameKey(right), StringComparison.OrdinalIgnoreCase);
-    private string? EnteredDepartment => string.IsNullOrWhiteSpace(Department) ? null : NameKey(Department);
+    private string? EnteredDepartment => string.IsNullOrWhiteSpace(Department) ? null : Department;
     public string DepartmentText
     {
         get

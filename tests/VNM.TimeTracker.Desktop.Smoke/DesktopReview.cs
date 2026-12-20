@@ -69,6 +69,13 @@ internal static partial class Program
         await vm.AddCommand.ExecuteAsync(null);
         Require(service.Writes == 2 && service.LastInput?.Department == null, "Known name without department");
         await CheckNamesakes(window, vm, service);
+        vm.EmployeeText = "Проверка точного ключа";
+        vm.SelectedType = vm.Types.First();
+        vm.TaskName = "Два пробела";
+        vm.Hours = "1";
+        department.SelectedItem = vm.Departments.Single(d => d == "КБ  Реакторов");
+        await vm.AddCommand.ExecuteAsync(null);
+        Require(service.LastInput?.Department == "КБ  Реакторов", "Picker preserves exact department key");
         window.DataContext = demo;
         demo.RoleIndex = 1;
         await demo.RoleChange;
