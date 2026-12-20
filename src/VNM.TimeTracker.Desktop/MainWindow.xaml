@@ -638,9 +638,16 @@
                </Button.Style>
               </Button>
              </StackPanel>
-             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" Text="{Binding JournalTitle}"/>
+             <Button x:Name="EditSelectedWork" DockPanel.Dock="Right" Margin="12,0,0,0"
+                     Content="Изменить" Style="{StaticResource Secondary}" VerticalAlignment="Center"
+                     Visibility="{Binding Engineer, Converter={StaticResource Visible}}"
+                     IsEnabled="{Binding SelectedItem.CanEdit, ElementName=Journal, FallbackValue=False, TargetNullValue=False}"
+                     Command="{Binding EditWorkCommand}" CommandParameter="{Binding SelectedValue, ElementName=Journal}"
+                     ToolTip="Выберите работу в состоянии «В работе» или «Приостановлена»"
+                     ToolTipService.ShowOnDisabled="True"/>
+             <TextBlock x:Name="JournalHeading" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" Text="{Binding JournalTitle}"/>
             </DockPanel>
-            <DataGrid ScrollViewer.HorizontalScrollBarVisibility="Auto" x:Name="Journal" PreviewMouseWheel="JournalWheel" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
+            <DataGrid ScrollViewer.HorizontalScrollBarVisibility="Auto" x:Name="Journal" SelectedValuePath="WorkId" PreviewMouseWheel="JournalWheel" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Line}"
                       BorderThickness="0" Background="{DynamicResource Surface}" MaxHeight="420" CanUserReorderColumns="False">
              <DataGrid.Columns>
@@ -695,16 +702,6 @@
                </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
               <DataGridTextColumn Header="Часы" Width="126" MinWidth="126" Binding="{Binding Time, Mode=OneWay}" ElementStyle="{StaticResource PeriodCell}" CanUserSort="False"/>
-              <DataGridTemplateColumn x:Name="ActionsColumn" Header="Действия" Width="110" MinWidth="110" CanUserSort="False">
-               <DataGridTemplateColumn.CellTemplate>
-                <DataTemplate>
-                 <Button Content="Изменить" HorizontalAlignment="Center" VerticalAlignment="Center" Height="30" Padding="9,0" Margin="4" Style="{StaticResource Secondary}"
-                          Visibility="{Binding CanEdit, Converter={StaticResource Visible}}"
-                          Command="{Binding DataContext.EditWorkCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                          CommandParameter="{Binding WorkId}"/>
-                </DataTemplate>
-               </DataGridTemplateColumn.CellTemplate>
-              </DataGridTemplateColumn>
              </DataGrid.Columns>
             </DataGrid>
             <TextBlock HorizontalAlignment="Center" Margin="0,22" Foreground="{DynamicResource Muted}" Text="{Binding EmptyHint}">

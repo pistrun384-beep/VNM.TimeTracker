@@ -3,7 +3,6 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -32,8 +31,6 @@ public partial class MainWindow : Window
     internal MainWindow(MainViewModel model, bool live = false)
     {
         InitializeComponent();
-        BindingOperations.SetBinding(ActionsColumn, DataGridColumn.VisibilityProperty,
-            new Binding("DataContext.ShowActions") { Source = Journal, Converter = new BooleanToVisibilityConverter() });
         UpdateThemeButton();
         InitializeSession(model, live);
         SourceInitialized += (_, _) => ApplyCaption(((App)System.Windows.Application.Current).Dark);

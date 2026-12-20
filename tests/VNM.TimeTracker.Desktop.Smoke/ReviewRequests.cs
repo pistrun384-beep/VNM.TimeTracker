@@ -71,6 +71,8 @@ internal static partial class Program
             "Иванов Иван Иванович", "Отдел А", "Сверка")).ToArray();
         rows[0] = rows[0] with { Work = rows[0].Work with
             { State = WorkState.Completed, Hours = 2.5m, Finished = day.AddDays(1) } };
+        rows[2] = rows[2] with { Work = rows[2].Work with { State = WorkState.Paused } };
+        rows[3] = rows[3] with { Work = rows[3].Work with { State = WorkState.Cancelled, Finished = day } };
         var service = new TestServices([new(order, rows, 2.5m)])
         {
             TaskTypes = [new(1, "Сверка"), new(2, "Сверка"), new(3, "Анализ")]
@@ -100,7 +102,9 @@ internal static partial class Program
         service.PendingReport = Task.FromResult<IReadOnlyList<OrderReport>>([new(order, [rows[0]], 2.5m)]);
         var journal = (DataGrid)window.FindName("Journal");
         var workspace = (ScrollViewer)window.FindName("WorkspaceScroll");
-        var action = journal.Columns.Single(c => Equals(c.Header, "Действия"));
+        var action = (Button)window.FindName("EditSelectedWork");
+        var heading = (TextBlock)window.FindName("JournalHeading");
+        Require(journal.Columns.All(c => !Equals(c.Header, "Действия")), "No row action column");
         window.WindowState = WindowState.Normal;
         window.Width = 1320;
         await Layout(window);
@@ -125,7 +129,7 @@ internal static partial class Program
                 }
                 journal.ScrollIntoView(journal.Items[0]);
                 await Layout(window);
-                Require(action.Visibility == (role == 1 ? Visibility.Visible : Visibility.Collapsed), "Action column by role");
+                Require(action.Visibility == (role == 1 ? Visibility.Visible : Visibility.Collapsed), "Header button by role");
                 Require(Descendants<DataGridColumnHeader>(journal).Where(h => h.Column != null).All(h =>
                     h.HorizontalContentAlignment == HorizontalAlignment.Center &&
                     h.VerticalContentAlignment == VerticalAlignment.Center), "Centered column headers");
@@ -165,7 +169,17 @@ internal static partial class Program
         }
         window.Width = window.MinWidth;
         await Layout(window);
-        journal.ScrollIntoView(journal.Items[1], action);
+        journal.SelectedIndex = -1;
+        await Layout(window);
+        Require(!action.IsEnabled && action.CommandParameter == null, "No edit without selection");
+        foreach (int index in new[] { 1, 0, 2, 3, 1 })
+        {
+            journal.SelectedIndex = index;
+            await Layout(window);
+            Require(action.IsEnabled == (index is 1 or 2) && Equals(action.CommandParameter, rows[index].Work.Id),
+                "Edit follows selected work and state " + index);
+        }
+        journal.ScrollIntoView(journal.Items[1]);
         await Layout(window);
         var narrowViewer = Descendants<ScrollViewer>(journal).First(v => v.ScrollableHeight > 0);
         narrowViewer.ScrollToRightEnd();
@@ -176,11 +190,13 @@ internal static partial class Program
         var period = Descendants<TextBlock>(journal).First(t => t.Text == "10.12.2026 → 11.12.2026");
         var probe = new TextBlock { Text = period.Text, FontSize = period.FontSize, FontFamily = period.FontFamily };
         probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Require(period.ActualWidth >= probe.DesiredSize.Width && action.ActualWidth >= 110,
-            "Unclipped dates and action at minimum width");
-        await Layout(window);
-        Require(Descendants<Button>(journal).Any(b => b.IsVisible && b.Command == model.EditWorkCommand &&
-            b.CommandParameter is int && b.HorizontalAlignment == HorizontalAlignment.Center), "Action accessible at minimum width");
+        Require(period.ActualWidth >= probe.DesiredSize.Width, "Unclipped dates at minimum width");
+        var buttonCenter = action.TranslatePoint(new Point(action.ActualWidth / 2, action.ActualHeight / 2), window);
+        var titleCenter = heading.TranslatePoint(new Point(0, heading.ActualHeight / 2), window);
+        var journalRight = journal.TranslatePoint(new Point(journal.ActualWidth, 0), window);
+        Require(action.IsVisible && action.IsEnabled && Math.Abs(buttonCenter.Y - titleCenter.Y) < 2 &&
+            Math.Abs(buttonCenter.X + action.ActualWidth / 2 - journalRight.X) < 2,
+            "Edit stays at the right of the journal heading after horizontal scroll");
 
         staff.MenuPopup.IsOpen = true;
         await Layout(window);

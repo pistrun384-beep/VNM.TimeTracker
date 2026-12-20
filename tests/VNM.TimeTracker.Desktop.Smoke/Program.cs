@@ -297,14 +297,14 @@ internal static partial class Program
                 {
                     var journal = (DataGrid)window.FindName("Journal");
                     await Layout(window);
-                    journal.ScrollIntoView(journal.Items[0]);
+                    journal.SelectedValue = id;
                     await Layout(window);
-                    var button = Descendants<Button>(journal).Single(b => b.IsVisible &&
-                        b.Command == vm.EditWorkCommand && Equals(b.CommandParameter, id));
-                    Require(button.IsEnabled, "Edit action available on active row");
+                    var button = (Button)window.FindName("EditSelectedWork");
+                    Require(button.IsVisible && button.IsEnabled && button.Command == vm.EditWorkCommand &&
+                        Equals(button.CommandParameter, id), "Header action targets selected work");
                     button.Command.Execute(button.CommandParameter);
                     await Layout(window);
-                    Require(taskEditor.Text == "Проверка" && Text(window).Contains("Сохранить"),
+                    Require(!button.IsEnabled && taskEditor.Text == "Проверка" && Text(window).Contains("Сохранить"),
                         "Active row populates visible editor");
                 });
                 vm.RoleIndex = 2;
