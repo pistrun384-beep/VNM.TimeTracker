@@ -54,6 +54,8 @@ internal static class Program
                 }
                 else
                     await Verify(vm, mode == "write");
+                if (mode == "offline")
+                    await VerifyRoleDuringRetry(vm);
                 Console.WriteLine($"OK WPF PostgreSQL: {mode}");
                 app.Shutdown(0);
             }
@@ -64,6 +66,38 @@ internal static class Program
             }
         }, DispatcherPriority.ApplicationIdle);
         return app.Run();
+    }
+
+    private static async Task VerifyRoleDuringRetry(MainViewModel vm)
+    {
+        Environment.SetEnvironmentVariable("VNM_CONNECTION",
+            "Host=127.0.0.1;Port=1;Database=vnm_ci;Username=postgres;Timeout=3");
+        var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int starts = 0, retries = 0;
+        void Observe(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(vm.Busy) && vm.Busy) starts++;
+            if (e.PropertyName == nameof(vm.SyncLabel) && vm.SyncLabel.StartsWith("Повтор чтения"))
+            {
+                retries++;
+                waiting.TrySetResult(true);
+            }
+        }
+
+        vm.PropertyChanged += Observe;
+        try
+        {
+            var previous = vm.RefreshCommand.ExecuteAsync(null);
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Check(vm.Busy && !previous.IsCompleted, "manager awaiting retry");
+            Environment.SetEnvironmentVariable("VNM_CONNECTION",
+                "Host=127.0.0.1;Port=55432;Database=vnm_ci;Username=postgres;Timeout=3");
+            vm.RoleIndex = 1;
+            await Task.WhenAll(previous, vm.RoleChange);
+            Check(starts == 2 && retries == 1 && vm.Engineer && vm.Ready && !vm.Busy &&
+                vm.Engineers.Any() && vm.SyncLabel != "Данные недоступны", "role supersedes pending retry");
+        }
+        finally { vm.PropertyChanged -= Observe; }
     }
 
     private static async Task Verify(MainViewModel vm, bool write)
