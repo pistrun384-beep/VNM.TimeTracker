@@ -145,8 +145,8 @@ public partial class MainViewModel
         Executor?.Id, SelectedType?.Id, editorDay, EmployeeText, TypeText, Department,
         OriginalWork, creation, People, Kinds);
 
-    public bool HasUnsavedInput => (!Manager && (orderDraft.Number.Length > 0 ||
-        orderDraft.Designation.Length > 0 || orderDraft.Title.Length > 0)) || Number.Length > 0 || Designation.Length > 0 || Title.Length > 0 ||
+    public bool HasUnsavedInput => (!Manager && ((savedManualNumber && orderDraft.Number.Length > 0) ||
+        orderDraft.Designation.Length > 0 || orderDraft.Title.Length > 0)) || (manualNumber && Number.Length > 0) || Designation.Length > 0 || Title.Length > 0 ||
         (Engineer && Ready && Selected != null && HasWorkInput) || drafts.Count != 0;
 
     private void RememberDraft(Order? order)

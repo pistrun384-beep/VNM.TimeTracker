@@ -17,12 +17,6 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="26,20,26,10">
         <DockPanel Margin="0,0,0,18">
-            <Button DockPanel.Dock="Right" Visibility="{Binding Manager, Converter={StaticResource Visible}}" VerticalAlignment="Center" Command="{Binding NavigateCommand}" CommandParameter="workspace">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding WorkspaceLabel}"/>
-                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE72A;" Margin="12,0,0,0"/>
-                </StackPanel>
-            </Button>
             <StackPanel>
                 <TextBlock Text="Обзор производства" FontWeight="SemiBold" FontSize="27"/>
                 <TextBlock Text="Трудозатраты по всем заказам за всё время" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>

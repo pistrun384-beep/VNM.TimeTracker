@@ -30,11 +30,35 @@ internal static class Program
                 var window = (MainWindow)app.MainWindow;
                 var vm = (MainViewModel)window.DataContext;
                 await vm.RefreshCommand.ExecutionTask!;
-                Check(((System.Windows.Controls.TextBlock)window.FindName("StorageMode")).Text == "Режим PostgreSQL", "mode");
+                Check(!window.IsDemo, "mode");
                 if (mode == "offline")
-                    Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Length > 0, "offline without demo");
+                {
+                    Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Contains("порт"), "offline without demo: " + vm.SyncLabel);
+                    int retries = 0;
+                    int releases = 0, failures = 0;
+                    bool restore = false;
+                    vm.PropertyChanged += (_, e) =>
+                    {
+                        if (e.PropertyName == nameof(vm.Busy) && !vm.Busy) releases++;
+                        if (e.PropertyName == nameof(vm.SyncLabel) && vm.SyncLabel == "Данные недоступны") failures++;
+                        if (e.PropertyName != nameof(vm.SyncLabel) || !vm.SyncLabel.StartsWith("Повтор чтения")) return;
+                        retries++;
+                        if (restore)
+                            Environment.SetEnvironmentVariable("VNM_CONNECTION",
+                                "Host=127.0.0.1;Port=55432;Database=vnm_ci;Username=postgres;Timeout=3");
+                    };
+                    await vm.RefreshCommand.ExecuteAsync(null);
+                    Check(retries == 1 && releases == 1 && failures == 1 && !vm.Busy && !vm.Ready, "one bounded retry");
+                    restore = true;
+                    await vm.RefreshCommand.ExecuteAsync(null);
+                    Check(retries == 2 && releases == 2 && failures == 1 && vm.Ready && !vm.Busy &&
+                        vm.Items.Any(o => o.Number == "1" && o.IsCompleted), "reconnected to original orders");
+                    Console.WriteLine("OK: offline, bounded retry and automatic read recovery in the same window");
+                }
                 else
                     await Verify(vm, mode == "write");
+                if (mode == "offline")
+                    await VerifyRoleDuringRetry(vm);
                 Console.WriteLine($"OK WPF PostgreSQL: {mode}");
                 app.Shutdown(0);
             }
@@ -45,6 +69,38 @@ internal static class Program
             }
         }, DispatcherPriority.ApplicationIdle);
         return app.Run();
+    }
+
+    private static async Task VerifyRoleDuringRetry(MainViewModel vm)
+    {
+        Environment.SetEnvironmentVariable("VNM_CONNECTION",
+            "Host=127.0.0.1;Port=1;Database=vnm_ci;Username=postgres;Timeout=3");
+        var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int starts = 0, retries = 0;
+        void Observe(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(vm.Busy) && vm.Busy) starts++;
+            if (e.PropertyName == nameof(vm.SyncLabel) && vm.SyncLabel.StartsWith("Повтор чтения"))
+            {
+                retries++;
+                waiting.TrySetResult(true);
+            }
+        }
+
+        vm.PropertyChanged += Observe;
+        try
+        {
+            var previous = vm.RefreshCommand.ExecuteAsync(null);
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Check(vm.Busy && !previous.IsCompleted, "manager awaiting retry");
+            Environment.SetEnvironmentVariable("VNM_CONNECTION",
+                "Host=127.0.0.1;Port=55432;Database=vnm_ci;Username=postgres;Timeout=3");
+            vm.RoleIndex = 1;
+            await Task.WhenAll(previous, vm.RoleChange);
+            Check(starts == 2 && retries == 1 && vm.Engineer && vm.Ready && !vm.Busy &&
+                vm.Engineers.Any() && vm.SyncLabel != "Данные недоступны", "role supersedes pending retry");
+        }
+        finally { vm.PropertyChanged -= Observe; }
     }
 
     private static async Task Verify(MainViewModel vm, bool write)

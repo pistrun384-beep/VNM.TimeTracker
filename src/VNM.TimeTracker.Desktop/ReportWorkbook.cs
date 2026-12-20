@@ -47,14 +47,14 @@ public static class ReportWorkbook
                 decimal totalHours = orders.Sum(o => o.TotalHours);
                 WritePackage(zip);
                 WriteSheet(zip, 1, prefix + "ВНМ   /   Трудозатраты по заказам", caption,
-                    [26, 22, 42, 18, 16, 18],
+                    [25, 24, 46, 18, 14, 21],
                     ["№ заказа", "Обозначение", "Название", "Статус", "Работ", "Часы"],
                     orders.Select(o => new object?[] { o.Order.Number, o.Order.Designation, o.Order.Name,
                         o.Order.IsCompleted ? "Закрыт" : "Открыт", o.Rows.Count, o.TotalHours }),
                     ["Итого по выгрузке", null, null, null, rowCount, totalHours]);
 
                 WriteSheet(zip, 2, prefix + "ВНМ   /   Завершённые работы", caption,
-                    [26, 32, 46, 34, 27, 26, 17, 17, 16],
+                    [23, 31, 42, 33, 25, 24, 17, 17, 21],
                     ["№ заказа", "Заказ", "Работа", "Исполнитель", "Подразделение", "Тип работы",
                         "Начало", "Окончание", "Часы"],
                     orders.SelectMany(o => o.Rows.Select(r => new object?[] { o.Order.Number, o.Order.Name,
@@ -78,6 +78,8 @@ public static class ReportWorkbook
         using var stream = zip.CreateEntry($"xl/worksheets/sheet{index}.xml").Open();
         using var xml = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(false) });
         xml.WriteStartElement("worksheet", Sheet.NamespaceName);
+        new XElement(Sheet + "sheetPr", new XElement(Sheet + "pageSetUpPr",
+            new XAttribute("fitToPage", 1))).WriteTo(xml);
         new XElement(Sheet + "sheetViews",
             new XElement(Sheet + "sheetView", new XAttribute("workbookViewId", 0), new XAttribute("showGridLines", 0),
                 new XElement(Sheet + "pane", new XAttribute("ySplit", 3), new XAttribute("topLeftCell", "A4"),
@@ -88,19 +90,23 @@ public static class ReportWorkbook
 
         int line = 0;
         xml.WriteStartElement("sheetData", Sheet.NamespaceName);
-        Row([title], 1, 32);
-        Row([caption], 2, 28);
-        Row(headers, 3, 26);
+        // Excel does not auto-fit merged cells. Allow for explicit breaks and word wrapping.
+        int capacity = widths.Sum() * 2 / 3;
+        int lines = caption.ReplaceLineEndings("\n").Split('\n').Sum(t => Math.Max(1, (t.Length + capacity - 1) / capacity));
+        Row([title], 1, 24);
+        Row([caption], 2, Math.Min(409, 8 + 17 * lines));
+        Row(headers, 3, 30);
         foreach (var record in records) Row(record, 0);
         Row(total, 4, 25);
         xml.WriteEndElement();
 
         char last = (char)('A' + widths.Length - 1);
-        if (line > 4)
-            new XElement(Sheet + "autoFilter", new XAttribute("ref", $"A3:{last}{line - 1}")).WriteTo(xml);
+        new XElement(Sheet + "autoFilter", new XAttribute("ref", $"A3:{last}{line - 1}")).WriteTo(xml);
         new XElement(Sheet + "mergeCells", new XAttribute("count", 2),
             new XElement(Sheet + "mergeCell", new XAttribute("ref", $"A1:{last}1")),
             new XElement(Sheet + "mergeCell", new XAttribute("ref", $"A2:{last}2"))).WriteTo(xml);
+        new XElement(Sheet + "pageSetup", new XAttribute("orientation", "landscape"),
+            new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)).WriteTo(xml);
         xml.WriteEndElement();
 
         void Row(object?[] values, int style, int height = 0)
@@ -118,12 +124,18 @@ public static class ReportWorkbook
                 xml.WriteStartElement("c", Sheet.NamespaceName);
                 xml.WriteAttributeString("r", $"{(char)('A' + i)}{rowNumber}");
                 object? value = values[i];
-                int format = style;
+                // Body styles come in light/alternate pairs. Order numbers always remain text.
+                int format = style switch
+                {
+                    0 => (value switch { DateOnly => 5, decimal => 9, int or long => 11, _ => 7 }) + (line & 1),
+                    4 when value is decimal => 13,
+                    4 when value is int or long => 14,
+                    _ => style
+                };
                 if (value is DateOnly date)
                 {
                     if (date.Year >= 1900)
                     {
-                        format = 5;
                         // Excel reserves serial 60 for the nonexistent 29 February 1900.
                         value = date.DayNumber - new DateOnly(1899, 12, 31).DayNumber +
                             (date >= new DateOnly(1900, 3, 1) ? 1 : 0);
@@ -199,12 +211,19 @@ public static class ReportWorkbook
               <Relationship Id="rId3" Type="{Relations}/styles" Target="styles.xml"/>
             </Relationships>
             """);
+        static string Style(int font, int fill, int border, int number, string alignment, bool wrap = false) => $"""
+            <xf xfId="0" fontId="{font}" fillId="{fill}" borderId="{border}" numFmtId="{number}"
+                applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1">
+              <alignment horizontal="{alignment}" vertical="center" wrapText="{(wrap ? 1 : 0)}"/>
+            </xf>
+            """;
+
         Part("xl/styles.xml", $"""
             <styleSheet xmlns="{Sheet}">
               <numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/></numFmts>
               <fonts count="4">
                 <font><sz val="11"/><color rgb="FF142B49"/><name val="Calibri"/></font>
-                <font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+                <font><b/><sz val="14"/><color rgb="FF123762"/><name val="Calibri"/></font>
                 <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
                 <font><b/><sz val="11"/><color rgb="FF104790"/><name val="Calibri"/></font>
               </fonts>
@@ -212,18 +231,31 @@ public static class ReportWorkbook
                 <fill><patternFill patternType="none"/></fill>
                 <fill><patternFill patternType="gray125"/></fill>
                 <fill><patternFill patternType="solid"><fgColor rgb="FF0B2449"/></patternFill></fill>
-                <fill><patternFill patternType="solid"><fgColor rgb="FF125CBF"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FFF1F6FC"/></patternFill></fill>
                 <fill><patternFill patternType="solid"><fgColor rgb="FFE4EFFF"/></patternFill></fill>
               </fills>
-              <borders count="1"><border/></borders>
+              <borders count="3">
+                <border/>
+                <border><bottom style="thin"><color rgb="FFD3E0ED"/></bottom></border>
+                <border><top style="medium"><color rgb="FF214B79"/></top></border>
+              </borders>
               <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-              <cellXfs count="6">
-                <xf xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
-                <xf xfId="0" fontId="1" fillId="2" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" indent="1" horizontal="left"/></xf>
-                <xf xfId="0" fillId="4" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
-                <xf xfId="0" fontId="2" fillId="3" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
-                <xf xfId="0" fontId="3" fillId="4" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
-                <xf xfId="0" numFmtId="164" applyNumberFormat="1"/>
+              <cellXfs count="15">
+                <xf xfId="0" numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+                {Style(1, 0, 0, 0, "left")}
+                {Style(0, 0, 0, 0, "left", true)}
+                {Style(2, 2, 0, 0, "left", true)}
+                {Style(3, 4, 2, 0, "left")}
+                {Style(0, 0, 1, 164, "center")}
+                {Style(0, 3, 1, 164, "center")}
+                {Style(0, 0, 1, 0, "left", true)}
+                {Style(0, 3, 1, 0, "left", true)}
+                {Style(0, 0, 1, 2, "right")}
+                {Style(0, 3, 1, 2, "right")}
+                {Style(0, 0, 1, 1, "right")}
+                {Style(0, 3, 1, 1, "right")}
+                {Style(3, 4, 2, 2, "right")}
+                {Style(3, 4, 2, 1, "right")}
               </cellXfs>
               <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
             </styleSheet>
