@@ -15,7 +15,7 @@ internal static partial class Program
         var vm = new MainViewModel(service, service, service, service, service, service);
         await vm.RefreshCommand.ExecuteAsync(null);
         vm.NavigateCommand.Execute("workspace");
-        var window = new MainWindow();
+        var window = TestWindow();
         window.Show();
         await Layout(window);
         var demo = (MainViewModel)window.DataContext;
@@ -235,7 +235,7 @@ internal static partial class Program
         byte[] before = [10, 20, 30];
         try
         {
-            var window = new MainWindow();
+            var window = TestWindow();
             window.Show();
             await Layout(window);
             var vm = (MainViewModel)window.DataContext;
@@ -273,9 +273,9 @@ internal static partial class Program
             await StartAndClose();
             Require(!window.IsVisible && vm.SuccessNotice && folder.GetFiles().Length == 1,
                 "Successful export completes pending close");
-            CheckWorkbook(path, 1, 3, 88m, true, caption);
+            CheckWorkbook(path, 1, 3, 88m, false, caption);
 
-            var reading = new MainWindow();
+            var reading = TestWindow();
             reading.Show();
             await Layout(reading);
             ((MainViewModel)reading.DataContext).Busy = true;

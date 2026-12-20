@@ -487,8 +487,18 @@ public partial class MainViewModel : ObservableObject
         StateIndex = (int)WorkState.Completed;
     }
 
+    internal Func<Task>? PrepareDatabase { get; set; }
+    internal event Action? RefreshStarting;
+    internal event Action? RefreshFinished;
+
     [RelayCommand]
-    private Task RefreshAsync() => RunAsync(Selected?.Number ?? retryNumber);
+    private async Task RefreshAsync()
+    {
+        if (Busy) return;
+        RefreshStarting?.Invoke();
+        try { await RunAsync(Selected?.Number ?? retryNumber); }
+        finally { RefreshFinished?.Invoke(); }
+    }
 
     private async Task<bool> RunAsync(string? number, Func<Task>? save = null, string success = "",
         bool allowRetry = true)
@@ -553,6 +563,14 @@ public partial class MainViewModel : ObservableObject
             }
 
             if (epoch != roleVersion) return false;
+            if (PrepareDatabase is { } prepare)
+            {
+                SyncLabel = "Проверка схемы базы…";
+                await prepare();
+                if (epoch != roleVersion) return false;
+                PrepareDatabase = null;
+                SyncLabel = "";
+            }
             var list = (await orders.ListAsync(role)).ToArray();
             if (epoch != roleVersion) return false;
             IReadOnlyList<OverviewWork> overview = [];
@@ -653,6 +671,7 @@ public partial class MainViewModel : ObservableObject
             {
                 failure = cause switch
                 {
+                    _ when error is DatabaseStartupException => error.Message,
                     Npgsql.PostgresException { SqlState: "28P01" or "28000" } =>
                         "Сервер отклонил вход. Проверьте пользователя и локальный ключ.",
                     Npgsql.PostgresException { SqlState: "3D000" } =>
@@ -663,7 +682,7 @@ public partial class MainViewModel : ObservableObject
                     _ => failure
                 };
             }
-            bool retryRead = allowRetry && save == null && transient;
+            bool retryRead = allowRetry && save == null && transient && error is not DatabaseStartupException;
             if (!retryRead)
             {
                 loadFailed = true;

@@ -39,18 +39,37 @@ internal static partial class Program
         finally { temp.Delete(true); }
     }
 
+    private static MainWindow TestWindow()
+    {
+        var service = new DemoServices();
+        return new MainWindow(new MainViewModel(service, service, service, service, service, service));
+    }
+
+    private sealed class SmokeApp : App
+    {
+        protected override void OnStartup(StartupEventArgs e) => TestWindow().Show();
+    }
+
     [STAThread]
     public static int Main()
     {
         CheckPortableProfileChoice();
+        var tempSettings = Directory.CreateTempSubdirectory("vnm-preferences-");
+        try
+        {
+            var path = Path.Combine(tempSettings.FullName, "window.json");
+            var prefs = new WindowPreferences(1160, 770, true, 2);
+            prefs.Save(path);
+            Require(WindowPreferences.Load(path) == prefs, "Settings round trip");
+            File.WriteAllText(path, "{");
+            Require(WindowPreferences.Load(path) == null, "Broken settings ignored");
+            (prefs with { Role = 8 }).Save(path);
+            Require(WindowPreferences.Load(path) == null, "Invalid role ignored");
+        }
+        finally { tempSettings.Delete(true); }
         // Never open the operator's database during this check.
         Environment.SetEnvironmentVariable("VNM_CONNECTION", null);
-        App.MainWindowFactory = () =>
-        {
-            var service = new DemoServices();
-            return new MainViewModel(service, service, service, service, service, service);
-        };
-        var app = new App();
+        var app = new SmokeApp();
         app.DispatcherUnhandledException += (_, e) =>
         {
             Console.Error.WriteLine(e.Exception);

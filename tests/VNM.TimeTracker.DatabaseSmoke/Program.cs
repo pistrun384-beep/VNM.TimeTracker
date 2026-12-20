@@ -1,4 +1,7 @@
+using System.IO;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using System.Windows.Threading;
 using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Domain;
@@ -18,10 +21,22 @@ internal static class Program
         if (mode == "write")
         {
             using var db = ProductionContext.FromEnvironment();
-            db.Database.Migrate();
+            db.GetService<IMigrator>().Migrate("20261218000100_RequiredDesignation");
+            try
+            {
+                DatabaseStartup.PrepareAsync(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")))
+                    .GetAwaiter().GetResult();
+                throw new InvalidOperationException("Missing backup tools must prevent upgrade");
+            }
+            catch (DatabaseStartupException)
+            {
+                Check(db.Database.GetPendingMigrations().Any(), "failed backup left schema untouched");
+            }
         }
 
-        var app = new App();
+        var settings = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "db-window-" + mode + ".json");
+        File.Delete(settings);
+        var app = new App { SettingsPath = settings };
         app.InitializeComponent();
         app.Dispatcher.InvokeAsync(async () =>
         {
@@ -30,7 +45,17 @@ internal static class Program
                 var window = (MainWindow)app.MainWindow;
                 var vm = (MainViewModel)window.DataContext;
                 await vm.RefreshCommand.ExecutionTask!;
-                Check(!window.IsDemo, "mode");
+                var health = await window.ProbeAsync();
+                Check(typeof(App).Assembly.GetType("VNM.TimeTracker.Desktop.DemoServices") == null, "production assembly");
+                if (mode != "offline")
+                {
+                    Check(health is { Connected: true, Status: "Подключено" } && health.Schema.EndsWith("_DepartmentIdentity"),
+                        "live diagnostics after startup migration");
+                    Check(Directory.GetFiles(DatabaseStartup.BackupFolder, "before-upgrade-*.dump").Length == 1,
+                        "one upgrade backup across restarts");
+                    Console.WriteLine("OK: migration, verified backup, PostgreSQL diagnostics and no test services");
+                }
+                else Check(health is { Connected: false }, "offline diagnostics");
                 if (mode == "offline")
                 {
                     Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Contains("порт"), "offline without demo: " + vm.SyncLabel);
@@ -53,6 +78,7 @@ internal static class Program
                     await vm.RefreshCommand.ExecuteAsync(null);
                     Check(retries == 2 && releases == 2 && failures == 1 && vm.Ready && !vm.Busy &&
                         vm.Items.Any(o => o.Number == "1" && o.IsCompleted), "reconnected to original orders");
+                    Check(await window.ProbeAsync() is { Connected: true }, "diagnostics reconnect");
                     Console.WriteLine("OK: offline, bounded retry and automatic read recovery in the same window");
                 }
                 else
