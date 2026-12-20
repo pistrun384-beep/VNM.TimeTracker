@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using VNM.TimeTracker.Application;
@@ -11,9 +13,12 @@ if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
     target.Host != "127.0.0.1" || target.Database != "vnm_volume" || target.Username != "postgres")
     throw new InvalidOperationException("Volume requires an isolated CI service.");
 
+string serverVersion;
 await using (var db = ProductionContext.FromEnvironment())
 {
     await db.Database.MigrateAsync();
+    await db.Database.OpenConnectionAsync();
+    serverVersion = db.Database.GetDbConnection().ServerVersion;
     if (await db.Set<Order>().AnyAsync()) throw new InvalidOperationException("Expected a fresh database.");
     await db.Database.ExecuteSqlRawAsync("""
         INSERT INTO "Order" ("Number","Designation","Name","IsCompleted")
@@ -63,7 +68,7 @@ var samples = string.Join(", ", timings.Select(t => t.ToString("F2", CultureInfo
 Array.Sort(timings);
 var summary = $"""
     ## Отчёт по 100 000 работам
-    Коммит {Environment.GetEnvironmentVariable("GITHUB_SHA")} · PostgreSQL 19 · Linux · Release
+    Коммит {Environment.GetEnvironmentVariable("GITHUB_SHA")} · PostgreSQL {serverVersion} · клиент {RuntimeInformation.OSDescription} · {Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration}
 
     Из 101 заказа один пустой. В каждом из остальных 800 завершённых и 200 отменённых работ.
     Подтверждены 80 000 уникальных строк, 100 000 ч, ноль по пустому заказу и 1 000 записей журнала V-0.
