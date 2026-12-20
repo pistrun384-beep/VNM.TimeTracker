@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using VNM.TimeTracker.Application;
 using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Domain;
@@ -73,8 +74,25 @@ internal static partial class Program
         vm.SelectedType = vm.Types.First();
         vm.TaskName = "Два пробела";
         vm.Hours = "1";
-        department.SelectedItem = vm.Departments.Single(d => d == "КБ  Реакторов");
-        Require(vm.DepartmentId == 12, "Exact name resolves ID independent of list order");
+        var entry = (TextBox)window.FindName("DepartmentEntry");
+        var identity = (TextBlock)window.FindName("DepartmentIdentity");
+        department.Opener.BringIntoView();
+        await Layout(window);
+        department.MenuPopup.IsOpen = true;
+        await Layout(window);
+        department.Search.Text = "id 12";
+        await Layout(window);
+        Require(department.Results.Items.Count == 1 &&
+            department.Results.SelectedItem?.ToString() == "КБ  Реакторов · ID 12", "Filter by persistent department ID");
+        department.Search.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(department.Search), Environment.TickCount, Key.Enter)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        await Layout(window);
+        Require(vm.DepartmentId == 12 && identity.Text == "ID 12" && entry.Text == "КБ  Реакторов",
+            "Separate ID label and exact department key");
+        entry.Text = "КБ Реакторов";
+        Require(identity.Text == "ID 27", "A different exact name updates the ID");
+        entry.Text = "КБ  Реакторов";
         await vm.AddCommand.ExecuteAsync(null);
         Require(service.LastInput?.Department == "КБ  Реакторов", "Picker preserves exact department key");
         window.DataContext = demo;
@@ -86,13 +104,12 @@ internal static partial class Program
         demo.TaskName = new string('Я', 120);
         demo.NavigateCommand.Execute("workspace");
         await Layout(window);
-        var entry = (TextBox)window.FindName("DepartmentEntry");
         Require(entry.IsVisible && entry.IsEnabled && entry.Text == "" && !demo.CanAdd,
             "No implicit department with one directory entry");
         entry.Text = "   ";
         Require(!demo.CanAdd, "Blank department rejected");
         entry.Text = "Отдел  контроля";
-        Require(demo.CanAdd && demo.DepartmentId == null, "Typed department has no invented ID");
+        Require(demo.CanAdd && demo.DepartmentId == null && identity.Text == "", "Typed department has no invented ID");
         await demo.AddCommand.ExecuteAsync(null);
         await Layout(window);
         Require(demo.SuccessNotice && demo.Total == "100000087,99 ч", "Large total and single department");
@@ -101,10 +118,11 @@ internal static partial class Program
         await Layout(window);
         Require(demo.DepartmentId == demo.DepartmentOptions.Single(d => d.Name == "Отдел контроля").Id,
             "Employee resolves saved department ID");
-        Require(entry.Text == "Отдел контроля" && !entry.IsEnabled && !department.IsEnabled,
+        Require(identity.Text == $"ID {demo.DepartmentId}" && entry.Text == "Отдел контроля" && !entry.IsEnabled && !department.IsEnabled,
             "Existing department follows employee ID");
         demo.Executor = null;
         await Layout(window);
+        Require(identity.Text == "" && entry.IsEnabled, "Clearing employee clears department ID");
         var table = (DataGrid)window.FindName("Journal");
         table.ScrollIntoView(table.Items[table.Items.Count - 1], table.Columns.Single(c => Equals(c.Header, "Часы")));
         await Layout(window);

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using VNM.TimeTracker.Application;
 using VNM.TimeTracker.Domain;
 
 namespace VNM.TimeTracker.Desktop;
@@ -52,13 +53,15 @@ public partial class DirectoryPicker : UserControl
         IsEnabledChanged += (_, _) => { if (!IsEnabled) MenuPopup.IsOpen = false; };
     }
 
-    internal static Option[] Choices(IEnumerable items) => items.Cast<object>().Select(item => new Option(item, item switch
-    {
-        Employee e => $"{e.FullName} · ID {e.Id}",
-        WorkType t => $"{t.Name} · ID {t.Id}",
-        string department => department,
-        _ => throw new ArgumentException("Unknown directory item.")
-    })).OrderBy(item => item.Label, Alphabet).ToArray();
+    internal static Option[] Choices(IEnumerable items) =>
+        items.Cast<object>().Select(item => item switch
+        {
+            Employee e => new Option(e, $"{e.FullName} · ID {e.Id}"),
+            WorkType t => new Option(t, $"{t.Name} · ID {t.Id}"),
+            // The editor and legacy foreign key expect the exact name, never the display label.
+            DepartmentOption d => new Option(d.Name, $"{d.Name} · ID {d.Id}"),
+            _ => throw new ArgumentException("Unknown directory item.")
+        }).OrderBy(item => item.Label, Alphabet).ToArray();
 
     internal static bool Matches(string label, string query) =>
         Russian.CompareInfo.IndexOf(label, query, CompareOptions.IgnoreCase) >= 0;

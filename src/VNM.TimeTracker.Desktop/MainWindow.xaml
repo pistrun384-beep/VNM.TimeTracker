@@ -529,10 +529,14 @@
               </DockPanel>
              </StackPanel>
              <StackPanel Margin="0,0,10,0">
-              <TextBlock Style="{StaticResource Label}" Text="Подразделение"/>
+              <DockPanel>
+               <TextBlock Style="{StaticResource Label}" DockPanel.Dock="Left" Text="Подразделение"/>
+               <TextBlock x:Name="DepartmentIdentity" Margin="8,0,0,0" Foreground="{DynamicResource Muted}"
+                          Text="{Binding DepartmentId, Mode=OneWay, StringFormat='ID {0}', TargetNullValue=''}"/>
+              </DockPanel>
               <DockPanel IsEnabled="{Binding CanEnterDepartment}">
                <local:DirectoryPicker DockPanel.Dock="Right" x:Name="DepartmentList" Width="40" Margin="4,0,0,0"
-                         ItemsSource="{Binding Departments}" SelectedItem="{Binding Department, Mode=TwoWay}"
+                         ItemsSource="{Binding DepartmentOptions}" SelectedItem="{Binding Department, Mode=TwoWay}"
                          AutomationProperties.Name="Выбор подразделения" ToolTip="Выбрать из справочника"/>
                <Grid>
                 <TextBox x:Name="DepartmentEntry" Text="{Binding DepartmentText, UpdateSourceTrigger=PropertyChanged}"
