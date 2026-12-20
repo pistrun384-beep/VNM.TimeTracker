@@ -10,6 +10,31 @@ using VNM.TimeTracker.Domain;
 
 internal static partial class Program
 {
+    private static async Task CheckMotion(MainWindow window)
+    {
+        var card = (Border)window.FindName("EditorCard");
+        var button = (Button)window.FindName("ThemeSwitch");
+        var layer = (Border)button.Template.FindName("HoverLayer", button);
+        var size = card.RenderSize;
+        Require(card.IsVisible && Motion.GetShow(card) == Entrance.Rise && !layer.IsHitTestVisible,
+            "Editor entrance and non-interactive hover layer");
+        bool original = Motion.GetLit(layer);
+        for (int i = 0; i < 16; i++) Motion.SetLit(layer, i % 2 == 0);
+        Motion.SetLit(layer, true);
+        Require(!SystemParameters.ClientAreaAnimation || layer.HasAnimatedProperties, "Hover transition starts");
+        await Task.Delay(350);
+        await Layout(window);
+        Require(layer.Opacity == 1 && card.RenderSize == size && card.RenderTransform.Value.IsIdentity,
+            "Motion settles without changing editor size");
+        Motion.SetLit(layer, false);
+        await Task.Delay(220);
+        await Layout(window);
+        Require(layer.Opacity == 0, "Hover reversal settles");
+        layer.ClearValue(Motion.LitProperty);
+        Require(Motion.GetLit(layer) == original || button.IsMouseOver == Motion.GetLit(layer), "Template still controls hover");
+        Console.WriteLine("OK: motion, rapid hover reversals, stable editor, Windows animations=" + SystemParameters.ClientAreaAnimation);
+    }
+
     private static async Task CheckUi(MainWindow window, App app)
     {
         var original = window.DataContext;
@@ -91,7 +116,7 @@ internal static partial class Program
                         Task read = refresh ? vm.RefreshCommand.ExecuteAsync(null) : vm.RoleChange;
                         await Layout(window);
                         var surface = (Border)list.Template.FindName("ListSurface", list);
-                        Require(refreshGlyph.RenderTransform is RotateTransform { HasAnimatedProperties: true } &&
+                        Require(refreshGlyph.RenderTransform is RotateTransform spin && spin.HasAnimatedProperties == SystemParameters.ClientAreaAnimation &&
                             Equals(refreshGlyph.Foreground, window.FindResource("Accent")), "Loading stays inside refresh button");
                         Require(vm.Busy && list.IsVisible && !list.IsEnabled && vm.EmptyHint == "Загрузка…" &&
                             Equals(surface.Background, window.FindResource("Surface")), "Themed list during delayed read");
@@ -101,6 +126,10 @@ internal static partial class Program
                         await read;
                         await Layout(window);
                         Require(vm.Ready && !vm.Busy && list.IsEnabled && vm.SyncLabel == "", "Ready after delayed read");
+                        Require(refreshGlyph.RenderTransform is RotateTransform { HasAnimatedProperties: false, Angle: 0 },
+                            "Refresh animation removed on completion");
+                        if (!refresh && role == 1 && dark && data.Length > 0)
+                            await CheckMotion(window);
                         if (data.Length == 0) Require(vm.OrderListHint == (vm.Manager ? "Создайте первый заказ" :
                             "Заказов пока нет"), "Role-specific empty list");
                         else Capture(refresh && vm.Manager ? (dark ? "dark.png" : "light.png") : null);

@@ -338,7 +338,9 @@ internal static partial class Program
         await Layout(window);
         Require(notice.IsVisible && notice.Opacity > .99 && Stable(), "Visible duplicate notice");
         await Task.Delay(2500);
-        Require(ring.StrokeDashOffset > ring.StrokeDashArray[0] / 4 && ring.StrokeDashOffset < ring.StrokeDashArray[0] && ring.IsVisible, "Notice ring drains");
+        Require(ring.IsVisible && (SystemParameters.ClientAreaAnimation
+            ? ring.StrokeDashOffset > ring.StrokeDashArray[0] / 4 && ring.StrokeDashOffset < ring.StrokeDashArray[0]
+            : ring.StrokeDashOffset == 0), "Notice ring respects Windows animation settings");
         await vm.CreateCommand.ExecuteAsync(null);
         Require(ring.StrokeDashOffset < ring.StrokeDashArray[0] / 4, "Repeated notice refills the ring");
         elapsed.Restart();

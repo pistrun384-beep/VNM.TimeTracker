@@ -77,8 +77,12 @@ public partial class MainWindow : Window
             // An already queued tick must only expire its own notification.
             noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7) };
             noticeTimer.Tick += ExpireNotice;
-            NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty,
-                new DoubleAnimation(0, circumference, noticeTimer.Interval));
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                var countdown = new DoubleAnimation(0, circumference, noticeTimer.Interval);
+                Timeline.SetDesiredFrameRate(countdown, 20);
+                NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, countdown);
+            }
             noticeTimer.Start();
         };
         Closing += (_, args) =>
@@ -227,6 +231,7 @@ public partial class MainWindow : Window
             model.Message = "Тема изменена только на время сеанса. Не удалось сохранить настройку.";
         }
         UpdateThemeButton();
+        Motion.TurnIcon(ThemeIcon);
     }
 
     private void UpdateThemeButton()

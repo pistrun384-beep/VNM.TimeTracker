@@ -12,30 +12,37 @@
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" Margin="0,0,6,0"
                         IsEnabled="{Binding Available}" ToolTip="Обновить данные" AutomationProperties.Name="Обновить данные" Command="{Binding RefreshCommand}">
-                    <TextBlock x:Name="RefreshGlyph" Text="&#xE72C;" RenderTransformOrigin="0.5,0.5">
+                    <TextBlock x:Name="RefreshGlyph" Tag="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}" Text="&#xE72C;" RenderTransformOrigin="0.5,0.5">
                         <TextBlock.RenderTransform><RotateTransform/></TextBlock.RenderTransform>
                         <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Busy}" Value="True">
                                         <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
-                                        <DataTrigger.EnterActions>
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding Busy}" Value="True"/>
+                                            <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                            <Condition Binding="{Binding IsVisible, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <MultiDataTrigger.EnterActions>
                                             <BeginStoryboard x:Name="RefreshSpin">
-                                                <Storyboard>
+                                                <Storyboard Timeline.DesiredFrameRate="30">
                                                     <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
                                                                      From="0" To="360" Duration="0:0:1" RepeatBehavior="Forever"/>
                                                 </Storyboard>
                                             </BeginStoryboard>
-                                        </DataTrigger.EnterActions>
-                                        <DataTrigger.ExitActions><RemoveStoryboard BeginStoryboardName="RefreshSpin"/></DataTrigger.ExitActions>
-                                    </DataTrigger>
+                                        </MultiDataTrigger.EnterActions>
+                                        <MultiDataTrigger.ExitActions><RemoveStoryboard BeginStoryboardName="RefreshSpin"/></MultiDataTrigger.ExitActions>
+                                    </MultiDataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
                 </Button>
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" x:Name="ThemeSwitch" Click="ToggleTheme">
-                    <TextBlock Style="{StaticResource Glyph}" x:Name="ThemeIcon"/>
+                    <TextBlock Style="{StaticResource Glyph}" x:Name="ThemeIcon" RenderTransformOrigin="0.5,0.5"/>
                 </Button>
                 <Border Background="{DynamicResource Edge}" Width="1" Height="24" Margin="13,0,18,0"/>
                 <ComboBox Width="165" ItemsSource="{Binding Roles}" SelectedIndex="{Binding RoleIndex}"
@@ -209,7 +216,7 @@
         </Border>
         <ScrollViewer x:Name="WorkspaceScroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">
          <StackPanel Margin="18,20,18,0">
-          <DockPanel Margin="0,0,0,16">
+          <DockPanel local:Motion.Show="Rise" Margin="0,0,0,16">
            <Button x:Name="ExportButton" DockPanel.Dock="Right" Visibility="{Binding Economist, Converter={StaticResource Visible}}"
                    IsEnabled="{Binding Summary.CanExport}" Click="OpenExport" AutomationProperties.Name="Экспорт в JSON или XML"
                    ToolTip="Сохранить итоги и завершённые работы по выбранным заказам">
@@ -218,7 +225,7 @@
                           ItemContainerStyle="{StaticResource ExportFormat}" MinWidth="155">
               <ContextMenu.Template>
                <ControlTemplate TargetType="ContextMenu">
-                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                <Border local:Motion.Show="Fade" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                         BorderThickness="1" CornerRadius="8" Padding="5">
                  <ItemsPresenter/>
                 </Border>
@@ -236,7 +243,7 @@
            </Button>
            <TextBlock FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Heading}"/>
           </DockPanel>
-          <Border Style="{StaticResource Card}" Visibility="{Binding Economist, Converter={StaticResource Visible}}">
+          <Border Style="{StaticResource Card}" local:Motion.Show="Rise" Visibility="{Binding Economist, Converter={StaticResource Visible}}">
            <StackPanel DataContext="{Binding Summary}">
             <Grid Margin="0,0,0,14">
              <Grid.ColumnDefinitions>
@@ -352,7 +359,7 @@
              <ToggleButton x:Name="CompareHours" Grid.Column="2" Style="{StaticResource ReportToggle}" Content="Сравнить с экспертной оценкой"/>
             </Grid>
             <Border Margin="0,10,0,0" Padding="14" Background="{DynamicResource Soft}" CornerRadius="8"
-                    Visibility="{Binding IsChecked, ElementName=CompareHours, Converter={StaticResource Visible}}">
+                    local:Motion.Show="Fade" Visibility="{Binding IsChecked, ElementName=CompareHours, Converter={StaticResource Visible}}">
              <StackPanel Margin="0">
               <DockPanel>
                <StackPanel Width="172" Margin="0,0,18,0">
@@ -367,7 +374,7 @@
                          Text="Учтены завершённые работы. Отклонение = факт − оценка. Оценка временная и не входит в выгрузку."/>
              </StackPanel>
             </Border>
-            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsChecked, ElementName=OrderChoiceToggle, Converter={StaticResource Visible}}">
+            <StackPanel Margin="0,10,0,0" local:Motion.Show="Fade" Visibility="{Binding IsChecked, ElementName=OrderChoiceToggle, Converter={StaticResource Visible}}">
             <Grid Background="{DynamicResource Soft}" Height="40">
              <Grid.ColumnDefinitions>
               <ColumnDefinition/><ColumnDefinition Width="140"/><ColumnDefinition Width="130"/><ColumnDefinition Width="160"/>
@@ -451,7 +458,7 @@
             </StackPanel>
            </DockPanel>
           </Border>
-          <Border Style="{StaticResource Card}" Visibility="{Binding Manager, Converter={StaticResource Visible}}" IsEnabled="{Binding Ready}">
+          <Border Style="{StaticResource Card}" local:Motion.Show="Rise" Visibility="{Binding Manager, Converter={StaticResource Visible}}" IsEnabled="{Binding Ready}">
            <StackPanel>
             <TextBlock FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10" Text="Новый заказ"/>
             <Grid KeyboardNavigation.TabNavigation="Local">
@@ -479,9 +486,9 @@
             </Grid>
            </StackPanel>
           </Border>
-          <Border Style="{StaticResource Card}" x:Name="EditorCard" Visibility="{Binding Engineer, Converter={StaticResource Visible}}">
+          <Border Style="{StaticResource Card}" x:Name="EditorCard" local:Motion.Show="Rise" Visibility="{Binding Engineer, Converter={StaticResource Visible}}">
            <StackPanel>
-            <DockPanel Margin="0,0,0,8" Visibility="{Binding Editing, Converter={StaticResource Visible}}">
+            <DockPanel Margin="0,0,0,8" local:Motion.Show="Fade" Visibility="{Binding Editing, Converter={StaticResource Visible}}">
              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Command="{Binding CancelEditCommand}" Content="Отменить правку"/>
              <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap">
               <Run Text="Правка работы №"/><Run Text="{Binding OriginalWork.Id, Mode=OneWay}"/>
@@ -594,7 +601,7 @@
            <StackPanel>
             <DockPanel Margin="0,0,0,12">
              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding Manager, Converter={StaticResource Visible}}">
-              <StackPanel Orientation="Horizontal" Visibility="{Binding Confirming, Converter={StaticResource Visible}}">
+              <StackPanel Orientation="Horizontal" local:Motion.Show="Fade" Visibility="{Binding Confirming, Converter={StaticResource Visible}}">
                <TextBlock x:Name="ClosePrompt" VerticalAlignment="Center" Margin="0,0,12,0" MaxWidth="220"
                           TextWrapping="Wrap" Text="{Binding Selected.Number, StringFormat='Закрыть заказ №{0} без права правки?'}"/>
                <Button Content="Да, закрыть" Background="#AD353F" Command="{Binding CloseCommand}"/>

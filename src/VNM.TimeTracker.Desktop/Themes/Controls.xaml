@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:local="clr-namespace:VNM.TimeTracker.Desktop"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Calendar.xaml"/>
     </ResourceDictionary.MergedDictionaries>
@@ -36,6 +37,7 @@
                 <ControlTemplate TargetType="Button">
                     <Grid>
                         <Border CornerRadius="8" Background="{TemplateBinding Background}"/>
+                        <Border x:Name="HoverLayer" Background="#252F91FF" CornerRadius="8" Opacity="0" IsHitTestVisible="False"/>
                         <Border x:Name="Tint" Background="Transparent" CornerRadius="8"/>
                         <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
                                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -43,7 +45,7 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Tint" Property="Background" Value="#252F91FF"/>
+                            <Setter TargetName="HoverLayer" Property="local:Motion.Lit" Value="True"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Tint" Property="BorderBrush" Value="#6EBFFF"/>
@@ -83,13 +85,17 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="9,0"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-                        <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
-                    </Border>
+                    <Grid>
+                        <Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="9,0"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                        </Border>
+                        <Border x:Name="FocusLayer" CornerRadius="7" IsHitTestVisible="False" Opacity="0"
+                                BorderBrush="{DynamicResource Accent}" BorderThickness="1"/>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            <Setter TargetName="FocusLayer" Property="local:Motion.Lit" Value="True"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".58"/></Trigger>
                     </ControlTemplate.Triggers>
@@ -191,7 +197,7 @@
                                           Content="{TemplateBinding SelectionBoxItem}"
                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
-                        <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
+                        <Popup local:Motion.Show="Fade" x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                                IsOpen="{TemplateBinding IsDropDownOpen}">
                             <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}"
                                     BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,3"
@@ -285,7 +291,7 @@
                                 </Button>
                             </Grid>
                         </Border>
-                        <Popup x:Name="PART_Popup" Placement="Bottom" StaysOpen="False"
+                        <Popup local:Motion.Show="Fade" x:Name="PART_Popup" Placement="Bottom" StaysOpen="False"
                                PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
                                AllowsTransparency="True" VerticalOffset="4"/>
                     </Grid>
