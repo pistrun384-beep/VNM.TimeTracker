@@ -48,7 +48,7 @@ public partial class MainWindow : Window
             timer.Stop();
             if (!ReferenceEquals(timer, noticeTimer)) return;
             noticeTimer = null;
-            if (!SystemParameters.ClientAreaAnimation || !Notice.IsVisible)
+            if (!Motion.GetEnabled(this) || !Notice.IsVisible)
             {
                 model.DismissCommand.Execute(null);
                 return;
@@ -77,8 +77,12 @@ public partial class MainWindow : Window
             // An already queued tick must only expire its own notification.
             noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(model.SuccessNotice ? 5 : 7) };
             noticeTimer.Tick += ExpireNotice;
-            NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty,
-                new DoubleAnimation(0, circumference, noticeTimer.Interval));
+            if (Motion.GetEnabled(this))
+            {
+                var countdown = new DoubleAnimation(0, circumference, noticeTimer.Interval);
+                Timeline.SetDesiredFrameRate(countdown, 20);
+                NoticeRing.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, countdown);
+            }
             noticeTimer.Start();
         };
         Closing += (_, args) =>
@@ -227,6 +231,7 @@ public partial class MainWindow : Window
             model.Message = "Тема изменена только на время сеанса. Не удалось сохранить настройку.";
         }
         UpdateThemeButton();
+        Motion.TurnIcon(ThemeIcon);
     }
 
     private void UpdateThemeButton()
@@ -245,7 +250,7 @@ public partial class MainWindow : Window
 
     private void FadeInNotice()
     {
-        if (!SystemParameters.ClientAreaAnimation) return;
+        if (!Motion.GetEnabled(this)) return;
         Notice.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },

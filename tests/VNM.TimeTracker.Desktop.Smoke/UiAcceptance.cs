@@ -10,6 +10,51 @@ using VNM.TimeTracker.Domain;
 
 internal static partial class Program
 {
+    private static async Task CheckMotion(MainWindow window)
+    {
+        var card = (Border)window.FindName("EditorCard");
+        var button = (Button)window.FindName("ThemeSwitch");
+        var layer = (Border)button.Template.FindName("HoverLayer", button);
+        var size = card.RenderSize;
+        Require(card.IsVisible && Motion.GetShow(card) == Entrance.None && !layer.IsHitTestVisible,
+            "Editor entrance and non-interactive hover layer");
+        bool enabled = Motion.GetEnabled(window);
+
+        Motion.SetLit(layer, false);
+        await Task.Delay(180);
+        for (int i = 0; i < 16; i++) Motion.SetLit(layer, i % 2 == 0);
+        Motion.SetLit(layer, true);
+        Require(layer.HasAnimatedProperties == enabled, "Hover transition starts");
+        await Task.Delay(350);
+        await Layout(window);
+        Require(layer.Opacity == 1 && card.RenderSize == size && card.RenderTransform.Value.IsIdentity,
+            "Motion settles without changing editor size");
+        Motion.SetLit(layer, false);
+        await Task.Delay(220);
+        await Layout(window);
+        Require(layer.Opacity == 0, "Hover reversal settles");
+        layer.ClearValue(Motion.LitProperty);
+        Require(button.IsMouseOver == Motion.GetLit(layer), "Template still controls hover");
+        Console.WriteLine("OK: motion, rapid hover reversals, stable editor, animations=" + enabled);
+    }
+
+    private static async Task CheckStationary(MainWindow window, params FrameworkElement[] panels)
+    {
+        Rect Bounds(FrameworkElement panel) => new(panel.TranslatePoint(new Point(), window), panel.RenderSize);
+        var initial = panels.Select(Bounds).ToArray();
+        foreach (int delay in new[] { 0, 50, 150 })
+        {
+            await Task.Delay(delay);
+            await Layout(window);
+            for (int i = 0; i < panels.Length; i++)
+            {
+                var panel = panels[i];
+                Require(panel.IsVisible && panel.RenderTransform.Value.IsIdentity && Bounds(panel) == initial[i],
+                    $"Stationary navigation: {panel.Name} {initial[i]} -> {Bounds(panel)}");
+            }
+        }
+    }
+
     private static async Task CheckUi(MainWindow window, App app)
     {
         var original = window.DataContext;
@@ -48,6 +93,9 @@ internal static partial class Program
                 new(new("3", "К-03", "Колонна", true), [], 0)];
             foreach (var data in new[] { example, Array.Empty<OrderReport>() })
             {
+                // CI runners often disable desktop effects. Exercise both policies on this window alone.
+                bool animate = data.Length == 0;
+                Motion.SetEnabled(window, animate);
                 var service = new TestServices(data);
                 var vm = new MainViewModel(service, service, service, service, service, service);
                 await vm.RefreshCommand.ExecuteAsync(null);
@@ -81,6 +129,15 @@ internal static partial class Program
                     vm.RoleIndex = 2;
                     await vm.RoleChange;
                     await Layout(window);
+                    var header = (FrameworkElement)window.FindName("WorkspaceHeader");
+                    await CheckStationary(window, header, (FrameworkElement)window.FindName("ReportPanel"));
+                    vm.NavigateCommand.Execute("overview");
+                    await Layout(window);
+                    var overview = (Overview)window.FindName("OverviewPage");
+                    await CheckStationary(window, (FrameworkElement)overview.FindName("OverviewMetrics"));
+                    vm.NavigateCommand.Execute("workspace");
+                    await Layout(window);
+                    await CheckStationary(window, header);
                     if (data.Length > 0) Capture();
                     foreach (int role in new[] { 1, 0 })
                     foreach (bool refresh in new[] { false, true })
@@ -90,8 +147,10 @@ internal static partial class Program
                         if (!refresh) vm.RoleIndex = role;
                         Task read = refresh ? vm.RefreshCommand.ExecuteAsync(null) : vm.RoleChange;
                         await Layout(window);
+                        if (!refresh)
+                            await CheckStationary(window, header, (FrameworkElement)window.FindName(role == 1 ? "EditorCard" : "OrderPanel"));
                         var surface = (Border)list.Template.FindName("ListSurface", list);
-                        Require(refreshGlyph.RenderTransform is RotateTransform { HasAnimatedProperties: true } &&
+                        Require(refreshGlyph.RenderTransform is RotateTransform spin && spin.HasAnimatedProperties == animate &&
                             Equals(refreshGlyph.Foreground, window.FindResource("Accent")), "Loading stays inside refresh button");
                         Require(vm.Busy && list.IsVisible && !list.IsEnabled && vm.EmptyHint == "Загрузка…" &&
                             Equals(surface.Background, window.FindResource("Surface")), "Themed list during delayed read");
@@ -101,6 +160,10 @@ internal static partial class Program
                         await read;
                         await Layout(window);
                         Require(vm.Ready && !vm.Busy && list.IsEnabled && vm.SyncLabel == "", "Ready after delayed read");
+                        Require(refreshGlyph.RenderTransform is RotateTransform { HasAnimatedProperties: false, Angle: 0 },
+                            "Refresh animation removed on completion");
+                        if (!refresh && role == 1 && dark)
+                            await CheckMotion(window);
                         if (data.Length == 0) Require(vm.OrderListHint == (vm.Manager ? "Создайте первый заказ" :
                             "Заказов пока нет"), "Role-specific empty list");
                         else Capture(refresh && vm.Manager ? (dark ? "dark.png" : "light.png") : null);
@@ -123,10 +186,11 @@ internal static partial class Program
                 using var stream = File.Create(Path.Combine(output, "roles.gif"));
                 frames.Save(stream);
             }
-            Console.WriteLine("OK UI: delayed reads, themes, roles, numbering, hints and form");
+            Console.WriteLine("OK UI: stationary overview and role panels, delayed reads, themes, roles, numbering, hints and form");
         }
         finally
         {
+            window.SetResourceReference(Motion.EnabledProperty, SystemParameters.ClientAreaAnimationKey);
             window.DataContext = original;
             app.ApplyTheme(originalTheme);
             await Layout(window);

@@ -104,8 +104,10 @@ internal static partial class Program
                     DirectoryPicker.Matches(kinds[0].Label, "НАЛ"), "Alphabetical types, partial match and visible IDs");
                 var namesake = vm.Engineers.Last() with { FullName = "Иванов", DepartmentName = "Отдел Б" };
                 var people = DirectoryPicker.Choices(new[] { namesake, namesake with { Id = 900, DepartmentName = "Отдел А" } });
-                Require(people[0].Label == "Иванов · Отдел А · ID 900" && Equals(people[1].Value, namesake) &&
-                    DirectoryPicker.Matches(people[0].Label, "отдел а"), "Namesakes keep identity and department");
+                var byDepartment = people.Single(o => o.MatchesQuery("отдел а"));
+                Require(byDepartment.Label == "Иванов · ID 900" && byDepartment.MatchesQuery("ID 900") &&
+                    people.Single(o => Equals(o.Value, namesake)).Label == $"Иванов · ID {namesake.Id}",
+                    "Employee labels only show name and ID while department filtering still works");
                 employeeList.MenuPopup.IsOpen = true;
                 await Layout(window);
                 employeeList.Search.Text = "Нет такого сотрудника 999";
@@ -338,7 +340,9 @@ internal static partial class Program
         await Layout(window);
         Require(notice.IsVisible && notice.Opacity > .99 && Stable(), "Visible duplicate notice");
         await Task.Delay(2500);
-        Require(ring.StrokeDashOffset > ring.StrokeDashArray[0] / 4 && ring.StrokeDashOffset < ring.StrokeDashArray[0] && ring.IsVisible, "Notice ring drains");
+        Require(ring.IsVisible && (SystemParameters.ClientAreaAnimation
+            ? ring.StrokeDashOffset > ring.StrokeDashArray[0] / 4 && ring.StrokeDashOffset < ring.StrokeDashArray[0]
+            : ring.StrokeDashOffset == 0), "Notice ring respects Windows animation settings");
         await vm.CreateCommand.ExecuteAsync(null);
         Require(ring.StrokeDashOffset < ring.StrokeDashArray[0] / 4, "Repeated notice refills the ring");
         elapsed.Restart();

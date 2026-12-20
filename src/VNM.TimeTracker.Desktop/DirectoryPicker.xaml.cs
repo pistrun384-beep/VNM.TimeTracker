@@ -13,6 +13,9 @@ public partial class DirectoryPicker : UserControl
     private static readonly StringComparer Alphabet = StringComparer.Create(Russian, true);
     internal sealed record Option(object Value, string Label)
     {
+        public bool MatchesQuery(string query) => Matches(Label, query) ||
+            Value is Employee employee && Matches(employee.DepartmentName, query);
+
         public override string ToString() => Label;
     }
 
@@ -51,7 +54,7 @@ public partial class DirectoryPicker : UserControl
 
     internal static Option[] Choices(IEnumerable items) => items.Cast<object>().Select(item => new Option(item, item switch
     {
-        Employee e => $"{e.FullName} · {e.DepartmentName} · ID {e.Id}",
+        Employee e => $"{e.FullName} · ID {e.Id}",
         WorkType t => $"{t.Name} · ID {t.Id}",
         string department => department,
         _ => throw new ArgumentException("Unknown directory item.")
@@ -89,7 +92,7 @@ public partial class DirectoryPicker : UserControl
     {
         string query = Search.Text.Trim();
         Hint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var rows = query.Length == 0 ? options : options.Where(o => Matches(o.Label, query)).ToArray();
+        var rows = query.Length == 0 ? options : options.Where(o => o.MatchesQuery(query)).ToArray();
         Results.ItemsSource = rows;
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         var selected = rows.FirstOrDefault(o => Equals(o.Value, SelectedItem)) ?? rows.FirstOrDefault();
