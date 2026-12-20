@@ -33,6 +33,8 @@ public partial class App : System.Windows.Application
             Source = new Uri($"pack://application:,,,/VNM.TimeTracker.Desktop;component/Themes/{palette}.xaml", UriKind.Absolute)
         };
         Dark = dark;
+        foreach (Window window in Windows)
+            if (window is MainWindow desktop) desktop.ApplyCaption(dark);
     }
 
     public bool ToggleTheme()

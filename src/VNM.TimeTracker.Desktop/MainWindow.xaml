@@ -8,17 +8,17 @@
  FontFamily="Segoe UI" FontSize="14" Foreground="{DynamicResource Ink}" UseLayoutRounding="True">
  <DockPanel>
     <Grid DockPanel.Dock="Top">
-    <Border Background="#0B2449" Padding="22,13">
+    <Border Background="{DynamicResource Header}" Padding="22,13">
         <DockPanel>
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" Margin="0,0,6,0"
-                        ToolTip="Обновить данные" AutomationProperties.Name="Обновить данные" Command="{Binding RefreshCommand}">
+                        IsEnabled="{Binding Available}" ToolTip="Обновить данные" AutomationProperties.Name="Обновить данные" Command="{Binding RefreshCommand}">
                     <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;"/>
                 </Button>
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" x:Name="ThemeSwitch" Click="ToggleTheme">
                     <TextBlock Style="{StaticResource Glyph}" x:Name="ThemeIcon"/>
                 </Button>
-                <Border Background="#395477" Width="1" Height="24" Margin="13,0,18,0"/>
+                <Border Background="{DynamicResource Edge}" Width="1" Height="24" Margin="13,0,18,0"/>
                 <ComboBox Width="165" ItemsSource="{Binding Roles}" SelectedIndex="{Binding RoleIndex}"
                           AutomationProperties.Name="Роль" ToolTip="Выбрать роль" IsEnabled="{Binding Available}"/>
             </StackPanel>
@@ -26,8 +26,8 @@
                 <Image Width="42" Height="42" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality"
                        Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}"/>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="ВОЛГОГРАДНЕФТЕМАШ" Foreground="White" FontWeight="Bold" FontSize="15"/>
-                    <TextBlock Text="Учёт трудозатрат" Foreground="#ABC9EF" FontSize="13"/>
+                    <TextBlock Text="ВОЛГОГРАДНЕФТЕМАШ" Foreground="{DynamicResource Brand}" FontFamily="Arial Narrow, Segoe UI" FontWeight="Bold" FontSize="17"/>
+                    <TextBlock Text="Учёт трудозатрат" Foreground="{DynamicResource Muted}" FontSize="13"/>
                 </StackPanel>
             </StackPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding Available}">
@@ -36,8 +36,8 @@
                         <Style BasedOn="{StaticResource Nav}" TargetType="Button">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Overview}" Value="True">
-                                    <Setter Property="Background" Value="#21518A"/>
-                                    <Setter Property="Foreground" Value="White"/>
+                                    <Setter Property="Background" Value="{DynamicResource FocusFill}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -52,8 +52,8 @@
                         <Style BasedOn="{StaticResource Nav}" TargetType="Button">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding InWorkspace}" Value="True">
-                                    <Setter Property="Background" Value="#21518A"/>
-                                    <Setter Property="Foreground" Value="White"/>
+                                    <Setter Property="Background" Value="{DynamicResource FocusFill}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -69,10 +69,19 @@
     <ProgressBar VerticalAlignment="Bottom" IsHitTestVisible="False" Height="3" IsIndeterminate="{Binding Busy}" Foreground="{DynamicResource Bar}"
                  Visibility="{Binding Busy, Converter={StaticResource Visible}}"/>
     </Grid>
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" Padding="22,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}">
+    <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" Padding="22,8">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding SyncLabel}" Value="">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
         <DockPanel>
             <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="12" Text="{Binding SyncLabel}"/>
-            <TextBlock x:Name="StorageMode" Foreground="{DynamicResource Muted}" FontSize="12"
+            <TextBlock x:Name="StorageMode" Visibility="Collapsed" Foreground="{DynamicResource Muted}" FontSize="12"
                        Text="Демо-режим   ·   После выхода изменения будут потеряны"/>
         </DockPanel>
     </Border>
@@ -101,10 +110,27 @@
                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                     SelectedItem="{Binding HighlightedOrder, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Заказы">
+            <ListBox.Template>
+             <ControlTemplate TargetType="ListBox">
+              <Border x:Name="ListSurface" Background="{TemplateBinding Background}">
+               <ScrollViewer Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled"
+                             VerticalScrollBarVisibility="Auto" Background="{TemplateBinding Background}">
+                <ItemsPresenter/>
+               </ScrollViewer>
+              </Border>
+             </ControlTemplate>
+            </ListBox.Template>
             <ListBox.ItemContainerStyle>
              <Style TargetType="ListBoxItem">
               <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
               <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+              <Setter Property="ToolTip">
+               <Setter.Value>
+                <MultiBinding StringFormat="{}{0} · {1}">
+                 <Binding Path="Number"/><Binding Path="Designation"/>
+                </MultiBinding>
+               </Setter.Value>
+              </Setter>
               <Setter Property="Margin" Value="0,0,0,6"/>
               <Setter Property="Cursor" Value="Hand"/>
               <Setter Property="Template">
@@ -146,15 +172,15 @@
                   </Style>
                  </TextBlock.Style>
                 </TextBlock>
-                <TextBlock Text="{Binding Number, StringFormat='№ {0}'}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
+                <TextBlock ToolTip="{Binding Number}" Text="{Binding Number, StringFormat='№ {0}'}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
                </DockPanel>
                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4"/>
-               <TextBlock Text="{Binding Designation}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+               <TextBlock ToolTip="{Binding Designation}" Text="{Binding Designation}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
              </DataTemplate>
             </ListBox.ItemTemplate>
            </ListBox>
-           <TextBlock Text="Нет подходящих заказов" Margin="6,12" Foreground="{DynamicResource Muted}" VerticalAlignment="Top">
+           <TextBlock Text="{Binding OrderListHint}" TextWrapping="Wrap" Margin="6,12" Foreground="{DynamicResource Muted}" VerticalAlignment="Top">
             <TextBlock.Style>
              <Style TargetType="TextBlock">
               <Setter Property="Visibility" Value="Collapsed"/>
@@ -369,21 +395,37 @@
             </StackPanel>
             <StackPanel>
              <TextBlock Style="{StaticResource Label}" Text="Выбранный заказ"/>
-             <TextBlock Text="{Binding CurrentOrder}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+             <TextBlock Focusable="True" AutomationProperties.Name="{Binding CurrentOrder}" Text="{Binding CurrentOrder}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+             <TextBlock Focusable="True" AutomationProperties.Name="{Binding Selected.Designation}" Text="{Binding Selected.Designation}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             </StackPanel>
            </DockPanel>
           </Border>
           <Border Style="{StaticResource Card}" Visibility="{Binding Manager, Converter={StaticResource Visible}}" IsEnabled="{Binding Ready}">
            <StackPanel>
             <TextBlock FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10" Text="Новый заказ"/>
-            <DockPanel>
-             <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="Создать заказ" Command="{Binding CreateCommand}"/>
-             <UniformGrid Rows="1">
-              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Номер"/><TextBox Text="{Binding Number, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Обозначение"/><TextBox Text="{Binding Designation, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название"/><TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
-             </UniformGrid>
-            </DockPanel>
+            <Grid KeyboardNavigation.TabNavigation="Local">
+             <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/><ColumnDefinition Width="1.5*"/>
+              <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+             </Grid.ColumnDefinitions>
+             <StackPanel Grid.Column="0" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource Label}" Text="Номер"/>
+              <TextBox x:Name="NewNumber" AutomationProperties.Name="Номер" TabIndex="0"
+                       Text="{Binding Number, UpdateSourceTrigger=PropertyChanged}"/>
+             </StackPanel>
+             <StackPanel Grid.Column="1" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource Label}" Text="Название"/>
+              <TextBox x:Name="NewTitle" AutomationProperties.Name="Название" TabIndex="1"
+                       Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"/>
+             </StackPanel>
+             <StackPanel Grid.Column="2" Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource Label}" Text="Обозначение"/>
+              <TextBox x:Name="NewDesignation" AutomationProperties.Name="Обозначение" TabIndex="2"
+                       Text="{Binding Designation, UpdateSourceTrigger=PropertyChanged}"/>
+             </StackPanel>
+             <Button Grid.Column="3" x:Name="CreateOrder" TabIndex="3" VerticalAlignment="Bottom"
+                     Content="Создать заказ" Command="{Binding CreateCommand}"/>
+            </Grid>
            </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" x:Name="EditorCard" Visibility="{Binding Engineer, Converter={StaticResource Visible}}">

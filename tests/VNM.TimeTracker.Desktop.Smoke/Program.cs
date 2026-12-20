@@ -50,12 +50,14 @@ internal static partial class Program
                 vm.NavigateCommand.Execute("workspace");
                 await Layout(window);
                 Require(Text(window).Contains("Новый заказ"), "Manager page");
+                await CheckUi(window, app);
                 await CheckDuplicateNotice(window, vm);
                 vm.Number = "T-2";
                 vm.Designation = "КД";
                 vm.Title = "Второй заказ";
                 await vm.CreateCommand.ExecuteAsync(null);
-                Require(vm.Selected?.Number == "T-2", "New order selection");
+                Require(vm.Selected is { Number: "T-2", Name: "Второй заказ", Designation: "КД" } &&
+                    vm.Number != "T-2" && vm.Number.Length > 0 && !vm.HasUnsavedInput, "New order selection and next number");
                 vm.RoleIndex = 1;
                 await vm.RoleChange;
                 await Layout(window);
@@ -624,9 +626,10 @@ internal static partial class Program
         ];
 
         public Queue<Order[]> OrderReads { get; } = new();
-        public Task<IReadOnlyList<Order>> ListAsync(UserRole role) => FailRead
+        public Task<IReadOnlyList<Order>>? PendingOrders { get; set; }
+        public Task<IReadOnlyList<Order>> ListAsync(UserRole role) => PendingOrders ?? (FailRead
             ? throw new IOException("private detail")
-            : Task.FromResult<IReadOnlyList<Order>>(OrderReads.TryDequeue(out var list) ? list : data.Select(r => r.Order).ToArray());
+            : Task.FromResult<IReadOnlyList<Order>>(OrderReads.TryDequeue(out var list) ? list : data.Select(r => r.Order).ToArray()));
         public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> numbers)
         {
             ReportReads++;
@@ -708,7 +711,7 @@ internal static partial class Program
         Require(vm.Busy && service.Writes == 1, "Pending engineer write");
         vm.RoleIndex = 0;
         await vm.RoleChange;
-        Require(vm.Number == "" && vm.Title == "" && vm.Designation == "", "No saved manager draft");
+        Require(vm.Number.Length > 0 && vm.Number != "T-3" && vm.Title == "" && vm.Designation == "", "No saved manager draft");
         vm.RoleIndex = 1;
         await vm.RoleChange;
         vm.TaskName = "Следующая работа";

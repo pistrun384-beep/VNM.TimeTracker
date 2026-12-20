@@ -20,4 +20,6 @@
     <SolidColorBrush x:Key="Pale" Color="#314665"/>
     <SolidColorBrush x:Key="ErrorInk" Color="#FFB7B7"/>
     <SolidColorBrush x:Key="ErrorFill" Color="#4D2637"/>
+    <SolidColorBrush x:Key="Header" Color="#101D30"/>
+    <SolidColorBrush x:Key="Brand" Color="#A5CFFF"/>
 </ResourceDictionary>

@@ -18,6 +18,13 @@ jobs:
       - name: Verify WPF overview, roles and themes in demo mode
         timeout-minutes: 3
         run: dotnet run --project tests/VNM.TimeTracker.Desktop.Smoke -c Release
+      - name: Save role changes and themes
+        uses: actions/upload-artifact@v6
+        with:
+          name: desktop-ui
+          path: ${{ runner.temp }}/desktop-ui/
+          if-no-files-found: error
+          retention-days: 14
       - name: Save demo report date transitions
         uses: actions/upload-artifact@v6
         with:

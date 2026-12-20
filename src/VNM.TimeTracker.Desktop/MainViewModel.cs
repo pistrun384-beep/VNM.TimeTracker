@@ -109,9 +109,9 @@ public partial class MainViewModel : ObservableObject
     }
     [ObservableProperty] private bool ready;
     [ObservableProperty] private bool confirming;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Available)), NotifyPropertyChangedFor(nameof(EmptyHint))] private bool busy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Available))] private bool busy;
     public bool Available => !Busy;
-    [ObservableProperty] private string syncLabel = "Загрузка данных…";
+    [ObservableProperty] private string syncLabel = "";
 
     [ObservableProperty] private string orderQuery = "";
     [ObservableProperty] private int orderFilter;
@@ -161,7 +161,7 @@ public partial class MainViewModel : ObservableObject
         if (HighlightedOrder == null) Confirming = false;
         OnPropertyChanged(nameof(CanConfirmClose));
         OnPropertyChanged(nameof(OrderCount));
-        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(OrderListHint));
         OnPropertyChanged(nameof(HighlightedOrder));
     }
 
@@ -184,9 +184,21 @@ public partial class MainViewModel : ObservableObject
     public bool Economist => Access.Allows(Role, Operation.Report);
     public bool ShowSingleOrder => Manager || Engineer;
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
-    public string EmptyHint => Busy ? "Загрузка данных…" : !Ready ? "Данные недоступны. Нажмите «Обновить»." :
-        Items.Length == 0 ? "Заказов пока нет." :
-        VisibleOrders.Length == 0 && Selected == null && !Economist ? "По заданным условиям заказы не найдены." :
+    private bool loadFailed;
+    private bool Loading => Busy || (!Ready && !loadFailed);
+    public string OrderListHint => Loading ? "Загрузка…" :
+        !Ready ? "Заказы недоступны" :
+        Items.Length > 0 ? "Нет совпадений. Сбросьте фильтры." :
+        Manager ? "Создайте первый заказ" : "Заказов пока нет";
+
+    partial void OnBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(OrderListHint));
+    }
+
+    public string EmptyHint => Loading ? "Загрузка…" :
+        !Ready ? "Данные недоступны. Нажмите «Обновить»." :
         !Economist && journalLoading ? "Загрузка журнала…" :
         !Economist && Selected != null && !journalReady ? "Журнал недоступен. Нажмите «Обновить»." :
         Economist ? Summary switch
@@ -195,7 +207,8 @@ public partial class MainViewModel : ObservableObject
         { SelectedCount: 0 } => "Выберите заказы для отчёта",
         { HasFilters: true } => "Нет работ по заданным условиям. Измените даты или сбросьте фильтры.",
         _ => "В выбранных заказах ещё нет завершённых работ"
-    } : "Нет работ для отображения";
+    } : Selected != null ? "В заказе пока нет работ" :
+        Items.Length == 0 ? "" : "Выберите заказ";
     public ReportSelection Summary { get; } = new();
     public bool CanConfirmClose => Manager && Editable && HighlightedOrder != null;
     public bool Editable => Ready && journalReady && Selected is { IsCompleted: false };
@@ -270,17 +283,23 @@ public partial class MainViewModel : ObservableObject
     partial void OnRoleIndexChanging(int value)
     {
         if (Engineer && Ready) RememberDraft(Selected);
-        if (Manager) orderDraft = (Number, Designation, Title);
+        if (Manager)
+        {
+            orderDraft = (Number, Designation, Title);
+            savedManualNumber = manualNumber;
+        }
     }
 
     partial void OnRoleIndexChanged(int value)
     {
         (Number, Designation, Title) = Manager ? orderDraft : ("", "", "");
+        manualNumber = Manager && savedManualNumber;
         var number = Selected?.Number ?? retryNumber;
         roleVersion++;
         viewVersion++;
         journalVersion++;
         Busy = false;
+        loadFailed = false;
         Ready = journalReady = journalLoading = false;
         journal = [];
         ResetWork();
@@ -310,6 +329,18 @@ public partial class MainViewModel : ObservableObject
 
     private (string Number, string Designation, string Title) orderDraft = ("", "", "");
     private bool startedLoading;
+    private bool manualNumber, savedManualNumber;
+    partial void OnNumberChanged(string value) => manualNumber = true;
+
+    private void SuggestNumber(Order[] list)
+    {
+        if (!Manager || manualNumber) return;
+        var used = list.Select(o => o.Number).ToHashSet(StringComparer.Ordinal);
+        int next = list.Count(o => !o.IsCompleted) + 1;
+        while (used.Contains(next.ToString(CultureInfo.InvariantCulture))) next++;
+        Number = next.ToString(CultureInfo.InvariantCulture);
+        manualNumber = false;
+    }
 
     partial void OnOverviewChanged(bool value)
     {
@@ -456,9 +487,12 @@ public partial class MainViewModel : ObservableObject
         // A full refresh or save supersedes any pending selection, even for the same order.
         journalVersion++;
         journalLoading = false;
+        loadFailed = false;
+        SyncLabel = "";
         Busy = true;
         SuccessNotice = false;
         Message = "Загрузка…";
+        OnPropertyChanged(nameof(EmptyHint));
         bool saved = false;
         bool overviewLoaded = false;
         string? rejection = null;
@@ -576,6 +610,7 @@ public partial class MainViewModel : ObservableObject
             Engineers = staff;
             Types = types;
             Items = list;
+            SuggestNumber(list);
             Selected = current;
             OpenEditor(current);
             retryNumber = null;
@@ -583,7 +618,7 @@ public partial class MainViewModel : ObservableObject
             ApplyOverview(overview);
             Ready = true;
             UpdateScreen();
-            SyncLabel = $"Обновлено в {DateTime.Now:HH:mm:ss}";
+            SyncLabel = "";
             SuccessNotice = saved;
             Message = rejection ?? success;
             return rejection == null;
@@ -594,6 +629,7 @@ public partial class MainViewModel : ObservableObject
             if (epoch != roleVersion) return false;
             if (error is UnauthorizedAccessException) failure = Denied;
             SyncLabel = "Данные недоступны";
+            loadFailed = true;
             if (Ready) RememberDraft(Selected);
             Ready = false;
             retryNumber = saved ? number : Selected?.Number ?? retryNumber;
@@ -640,15 +676,27 @@ public partial class MainViewModel : ObservableObject
             Message = "Этот номер уже занят.";
             return;
         }
+        // The submitted number becomes part of the draft, even if proposed automatically.
+        manualNumber = true;
         var submitted = (Number, Designation, Title);
         await RunAsync(order.Number, async () =>
         {
             await orders.CreateAsync(Role, order);
             // The manager may have left the editor before the write completed.
-            if (orderDraft == submitted) orderDraft = ("", "", "");
+            if (orderDraft == submitted)
+            {
+                orderDraft = ("", "", "");
+                savedManualNumber = false;
+            }
             if (Manager && (Number, Designation, Title) == submitted)
+            {
                 Number = Designation = Title = "";
+                manualNumber = false;
+            }
         }, "Заказ создан.");
+        if (Manager && Ready && !SuccessNotice && (Number, Designation, Title) == submitted &&
+            Items.Any(o => o.Number == order.Number))
+            Message = "Номер уже занят. Измените номер и повторите создание.";
     }
 
     [RelayCommand]

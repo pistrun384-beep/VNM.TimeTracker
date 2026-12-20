@@ -30,7 +30,7 @@ internal static class Program
                 var window = (MainWindow)app.MainWindow;
                 var vm = (MainViewModel)window.DataContext;
                 await vm.RefreshCommand.ExecutionTask!;
-                Check(((System.Windows.Controls.TextBlock)window.FindName("StorageMode")).Text == "Режим PostgreSQL", "mode");
+                Check(!window.IsDemo, "mode");
                 if (mode == "offline")
                     Check(!vm.Ready && vm.Items.Length == 0 && vm.Message.Length > 0, "offline without demo");
                 else

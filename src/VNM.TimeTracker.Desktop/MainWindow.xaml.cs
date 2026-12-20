@@ -33,6 +33,8 @@ public partial class MainWindow : Window
             model = new MainViewModel(postgres, postgres, postgres, postgres, postgres, postgres);
             StorageMode.Text = "Режим PostgreSQL";
         }
+        if (isDemo) Title += "   ·   Демо — изменения не сохраняются";
+        SourceInitialized += (_, _) => ApplyCaption(((App)System.Windows.Application.Current).Dark);
         DataContext = model;
         // WPF expresses dash lengths in units of the stroke thickness.
         double circumference = Math.PI * (NoticeRing.Width - NoticeRing.StrokeThickness) / NoticeRing.StrokeThickness;
@@ -165,6 +167,24 @@ public partial class MainWindow : Window
             // On failure or a revoked export keep the window open. Never consume a draft prompt.
             if (close) Close();
         }
+    }
+
+    public bool IsDemo => isDemo;
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    internal void ApplyCaption(bool dark)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) || SystemParameters.HighContrast) return;
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+        int enabled = dark ? 1 : 0;
+        // Keep the native non-client area, including Snap Layouts and resize handles.
+        DwmSetWindowAttribute(handle, 20, ref enabled, sizeof(int));
+        var color = ((System.Windows.Media.SolidColorBrush)FindResource("Header")).Color;
+        int caption = color.R | (color.G << 8) | (color.B << 16);
+        DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int));
     }
 
     private void ToggleTheme(object sender, RoutedEventArgs e)
