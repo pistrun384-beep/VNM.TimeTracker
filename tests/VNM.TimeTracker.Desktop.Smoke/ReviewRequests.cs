@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using VNM.TimeTracker.Application;
 using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Domain;
@@ -68,7 +69,9 @@ internal static partial class Program
         var rows = Enumerable.Range(1, 60).Select(i => new ReportRow(
             new Work(i, "Проверка длинного наименования " + i, 1, 0, "A", 1, WorkState.InProgress, day, null),
             "Иванов Иван Иванович", "Отдел А", "Сверка")).ToArray();
-        var service = new TestServices([new(order, rows, 0)])
+        rows[0] = rows[0] with { Work = rows[0].Work with
+            { State = WorkState.Completed, Hours = 2.5m, Finished = day.AddDays(1) } };
+        var service = new TestServices([new(order, rows, 2.5m)])
         {
             TaskTypes = [new(1, "Сверка"), new(2, "Сверка"), new(3, "Анализ")]
         };
@@ -94,9 +97,11 @@ internal static partial class Program
         await model.AddCommand.ExecuteAsync(null);
         Require(service.LastInput is { Value.EmployeeId: 4, Value.WorkTypeId: 2 }, "Identical labels save the selected IDs");
 
+        service.PendingReport = Task.FromResult<IReadOnlyList<OrderReport>>([new(order, [rows[0]], 2.5m)]);
         var journal = (DataGrid)window.FindName("Journal");
         var workspace = (ScrollViewer)window.FindName("WorkspaceScroll");
         var action = journal.Columns.Single(c => Equals(c.Header, "Действия"));
+        window.Width = 1320;
         foreach (bool dark in new[] { false, true })
         {
             app.ApplyTheme(dark);
@@ -105,13 +110,47 @@ internal static partial class Program
                 model.RoleIndex = role;
                 await model.RoleChange;
                 await Layout(window);
+                if (role == 2)
+                {
+                    model.Summary.SelectAllCommand.Execute(null);
+                    await Layout(window);
+                    var export = (Button)window.FindName("ExportButton");
+                    export.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Layout(window);
+                    Require(export.ContextMenu.IsOpen && export.ContextMenu.Items.Cast<MenuItem>()
+                        .Select(i => i.Tag).SequenceEqual(new object[] { ".json", ".xml" }), "Explicit export formats");
+                    export.ContextMenu.IsOpen = false;
+                }
+                journal.ScrollIntoView(journal.Items[0]);
+                await Layout(window);
                 Require(action.Visibility == (role == 1 ? Visibility.Visible : Visibility.Collapsed), "Action column by role");
                 Require(Descendants<DataGridColumnHeader>(journal).Where(h => h.Column != null).All(h =>
                     h.HorizontalContentAlignment == HorizontalAlignment.Center &&
                     h.VerticalContentAlignment == VerticalAlignment.Center), "Centered column headers");
+                var firstRow = (DataGridRow)journal.ItemContainerGenerator.ContainerFromIndex(0);
+                var fields = Descendants<TextBlock>(firstRow).ToArray();
+                Require(fields.Length >= 7 && fields.Where(t => t.IsVisible).All(t => t.TextAlignment == TextAlignment.Center),
+                    "Centered journal texts for role " + role);
+                if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)
+                {
+                    var folder = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(temp, "desktop-ui"));
+                    foreach (int dpi in new[] { 96, 144 })
+                    {
+                        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(journal.ActualWidth * dpi / 96),
+                            (int)Math.Ceiling(journal.ActualHeight * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
+                        bitmap.Render(journal);
+                        var png = new PngBitmapEncoder();
+                        png.Frames.Add(BitmapFrame.Create(bitmap));
+                        using var file = System.IO.File.Create(System.IO.Path.Combine(folder.FullName,
+                            $"journal-{role}-{(dark ? "dark" : "light")}-{dpi}.png"));
+                        png.Save(file);
+                    }
+                }
             }
         }
-        journal.ScrollIntoView(journal.Items[0], action);
+        window.Width = window.MinWidth;
+        await Layout(window);
+        journal.ScrollIntoView(journal.Items[1], action);
         await Layout(window);
         Require(Descendants<Button>(journal).Any(b => b.IsVisible && b.Command == model.EditWorkCommand &&
             b.CommandParameter is int && b.HorizontalAlignment == HorizontalAlignment.Center), "Action accessible at minimum width");
