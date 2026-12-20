@@ -61,9 +61,9 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
     private const string DepartmentHint = "Для нового исполнителя выберите подразделение.";
-    public string DirectoryHint => People != null || match == NameMatch.ChooseId ? "Выберите исполнителя по подразделению и ID."
+    public string DirectoryHint => People != null || match == NameMatch.ChooseId ? "Выберите исполнителя из списка с учётом подразделения."
         : ShowEmployeeConfirmation ? "Такое ФИО есть в другом отделе. Выберите исполнителя из списка или подтвердите создание тёзки."
-        : Kinds != null ? "Выберите тип работы по ID."
+        : Kinds != null ? "Выберите тип работы из списка."
         : NeedsDepartment ? DepartmentHint
         : string.IsNullOrWhiteSpace(EmployeeText) ? "Можно выбрать исполнителя и тип из списков справа."
         : "Введите данные или выберите их из списков. У каждого заказа свой черновик.";
@@ -71,7 +71,7 @@ public partial class MainViewModel : ObservableObject
     private bool Assigned => People == null && Kinds == null && !NeedsDepartment && !NeedsEmployeeChoice &&
         !string.IsNullOrWhiteSpace(EmployeeText) && !string.IsNullOrWhiteSpace(TypeText);
     public bool CanAdd => Editable && Engineer && Assigned &&
-        !string.IsNullOrWhiteSpace(TaskName) && !string.IsNullOrWhiteSpace(Hours) &&
+        !string.IsNullOrWhiteSpace(TaskName) && (!NeedsHours || !string.IsNullOrWhiteSpace(Hours)) &&
         StateIndex >= 0 && StateIndex < States.Length && Started != null && (!NeedsEnd || Finished != null);
     private void UpdateAssignment()
     {
@@ -212,6 +212,7 @@ public partial class MainViewModel : ObservableObject
     public ReportSelection Summary { get; } = new();
     public bool CanConfirmClose => Manager && Editable && HighlightedOrder != null;
     public bool Editable => Ready && journalReady && Selected is { IsCompleted: false };
+    public bool NeedsHours => StateIndex == (int)WorkState.Completed;
     public bool NeedsEnd => StateIndex is (int)WorkState.Completed or (int)WorkState.Cancelled;
     public string Heading => RoleIndex switch
     {
@@ -350,7 +351,11 @@ public partial class MainViewModel : ObservableObject
         if (Ready) Message = "";
     }
 
-    partial void OnStateIndexChanged(int value) => OnPropertyChanged(nameof(NeedsEnd));
+    partial void OnStateIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(NeedsEnd));
+        OnPropertyChanged(nameof(NeedsHours));
+    }
     partial void OnSelectedChanging(Order? oldValue, Order? newValue)
     {
         if (!Busy) RememberDraft(oldValue);
@@ -515,12 +520,12 @@ public partial class MainViewModel : ObservableObject
                 catch (EmployeeChoiceRequired choice) when (epoch == roleVersion)
                 {
                     People = choice.Candidates;
-                    rejection = choice.Message;
+                    rejection = DirectoryHint;
                 }
                 catch (WorkTypeChoiceRequired choice) when (epoch == roleVersion)
                 {
                     Kinds = choice.Candidates;
-                    rejection = choice.Message;
+                    rejection = DirectoryHint;
                 }
                 catch (WorkVersionConflict)
                 {
@@ -759,15 +764,19 @@ public partial class MainViewModel : ObservableObject
             return;
         }
         var state = (WorkState)StateIndex;
-        var input = Hours.Trim().Replace(',', '.');
-        if (input.EndsWith('.') || input.Contains('\0') ||
-            !decimal.TryParse(input, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var time)
-            || time > 99999999.99m || (input.Contains('.') && input.Length - input.IndexOf('.') > 3)
-            || (state == WorkState.Completed && time == 0))
+        // A hidden draft value must never overwrite hours recorded by an earlier release.
+        decimal time = OriginalWork?.Hours ?? 0m;
+        if (NeedsHours)
         {
-            SuccessNotice = false;
-            Message = "Введите корректное количество часов.";
-            return;
+            var input = Hours.Trim().Replace(',', '.');
+            if (input.EndsWith('.') || input.Contains('\0') ||
+                !decimal.TryParse(input, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out time)
+                || time <= 0m || time > 99999999.99m || (input.Contains('.') && input.Length - input.IndexOf('.') > 3))
+            {
+                SuccessNotice = false;
+                Message = "Введите корректное количество часов.";
+                return;
+            }
         }
         if (Started is not DateTime start || (NeedsEnd && (Finished is null || Finished < start)))
         {

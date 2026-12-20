@@ -199,7 +199,7 @@ public partial class MainViewModel
         creation = HasWorkInput ? CurrentDraft() : null;
         OriginalWork = work;
         TaskName = work.Name;
-        Hours = work.Hours.ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+        Hours = work.Hours == 0 ? "" : work.Hours.ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
         StateIndex = (int)work.State;
         Started = work.Started.ToDateTime(TimeOnly.MinValue);
         Finished = work.Finished?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;

@@ -49,7 +49,7 @@ internal static partial class Program
         vm.TaskName = "Проверка";
         vm.Hours = "1,5";
         await Layout(window);
-        var department = (ComboBox)window.FindName("DepartmentList");
+        var department = (DirectoryPicker)window.FindName("DepartmentList");
         Require(department.IsVisible && !vm.CanAdd && vm.DirectoryHint.Contains("подразделение"),
             "New person needs department");
         await vm.AddCommand.ExecuteAsync(null);
@@ -175,7 +175,7 @@ internal static partial class Program
             "Refresh keeps draft but not consent");
         service.Staff = [.. service.Staff, service.Staff[0] with { Id = 9, DepartmentName = "Отдел Б" }];
         await vm.RefreshCommand.ExecuteAsync(null);
-        Require(!vm.ShowEmployeeConfirmation && !vm.CanAdd && vm.DirectoryHint.Contains("ID"),
+        Require(!vm.ShowEmployeeConfirmation && !vm.CanAdd && vm.DirectoryHint.Contains("подразделения") && !vm.DirectoryHint.Contains("ID"),
             "Two existing namesakes require ID");
         await vm.AddCommand.ExecuteAsync(null);
         Require(service.Writes == 2, "Ambiguous name blocked");

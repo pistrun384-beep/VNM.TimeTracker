@@ -97,6 +97,35 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="ReportToggle" TargetType="ToggleButton">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Box" MinHeight="40" Background="{DynamicResource Input}" BorderThickness="1"
+                            BorderBrush="{DynamicResource Edge}" CornerRadius="7" Padding="14,8">
+                        <DockPanel>
+                            <Path x:Name="Arrow" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0"
+                                  Stroke="{DynamicResource Muted}" StrokeThickness="1.6" Data="M0,0 L5,5 10,0"/>
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource FocusFill}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                            <Setter TargetName="Arrow" Property="Data" Value="M0,5 L5,0 10,5"/>
+                            <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <Style TargetType="ComboBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
         <Setter Property="Template">

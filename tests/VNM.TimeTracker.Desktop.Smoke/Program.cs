@@ -95,10 +95,24 @@ internal static partial class Program
                 Require(Text(window).Contains("Исполнитель"), "Engineer page");
                 var employeeEntry = (TextBox)window.FindName("EmployeeEntry");
                 var typeEntry = (TextBox)window.FindName("TypeEntry");
-                var employeeList = (ComboBox)window.FindName("EmployeeList");
-                var typeList = (ComboBox)window.FindName("TypeList");
+                var employeeList = (DirectoryPicker)window.FindName("EmployeeList");
+                var typeList = (DirectoryPicker)window.FindName("TypeList");
                 Require(Text(window).Contains("Введите ФИО исполнителя") && Text(window).Contains("Введите тип работы"),
                     "Both placeholders visible in empty form");
+                var kinds = DirectoryPicker.Choices(new[] { new WorkType(74, "Ядро"), new WorkType(55, "Анализ") });
+                Require(kinds[0].Label == "Анализ" && kinds[1].Label == "Ядро" &&
+                    DirectoryPicker.Matches(kinds[0].Label, "НАЛ"), "Alphabetical types, partial match without IDs");
+                var namesake = vm.Engineers.Last() with { FullName = "Иванов", DepartmentName = "Отдел Б" };
+                var people = DirectoryPicker.Choices(new[] { namesake, namesake with { Id = 900, DepartmentName = "Отдел А" } });
+                Require(people[0].Label == "Иванов · Отдел А" && Equals(people[1].Value, namesake) &&
+                    DirectoryPicker.Matches(people[0].Label, "отдел а"), "Namesakes keep identity and department");
+                employeeList.MenuPopup.IsOpen = true;
+                await Layout(window);
+                employeeList.Search.Text = "Нет такого сотрудника 999";
+                Require(employeeList.Results.Items.Count == 0 && vm.Executor == null && vm.EmployeeText == "",
+                    "Search does not create an employee");
+                employeeList.MenuPopup.IsOpen = false;
+                await Layout(window);
                 employeeList.SelectedItem = vm.Engineers.Last();
                 Require(!vm.CanAdd && !Text(window).Contains("Выберите тип работы."), "No type reminder");
                 typeList.SelectedItem = vm.Types.Last();
@@ -109,7 +123,7 @@ internal static partial class Program
                 typeEntry.Text = "Новая операция";
                 await Layout(window);
                 Require(vm.Executor == null && vm.SelectedType == null &&
-                    employeeList.SelectedIndex == -1 && typeList.SelectedIndex == -1 &&
+                    employeeList.SelectedItem == null && typeList.SelectedItem == null &&
                     vm.EmployeeText == employeeEntry.Text && vm.TypeText == typeEntry.Text,
                     "Typing clears stale selection in both lists");
                 employeeList.SelectedItem = vm.Engineers.Last();
@@ -118,6 +132,16 @@ internal static partial class Program
                 const string draftName = "Проверка чертежей";
                 vm.TaskName = draftName;
                 vm.Started = vm.Finished = new DateTime(2026, 12, 12);
+                var hours = (TextBox)window.FindName("WorkHours");
+                foreach (var state in new[] { WorkState.InProgress, WorkState.Paused, WorkState.Cancelled })
+                {
+                    vm.StateIndex = (int)state;
+                    await Layout(window);
+                    Require(!hours.IsVisible && vm.CanAdd, "No hours required for " + state);
+                }
+                vm.StateIndex = (int)WorkState.Completed;
+                await Layout(window);
+                Require(hours.IsVisible && !vm.CanAdd, "Completion requires hours");
                 vm.Hours = "2,5";
                 var list = (ListBox)window.FindName("OrderList");
                 list.SelectedItem = vm.Items.Single(o => o.Number == "1");
@@ -207,8 +231,11 @@ internal static partial class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 88m && vm.Summary.SelectedCount == 1, "Order drilldown");
                 Require(vm.Dashboard.CompletedCount == 4 && vm.Dashboard.Hours == "90,5 ч", "Independent overview");
-                var panel = (Expander)window.FindName("CompareHours");
-                panel.IsExpanded = true;
+                var panel = (ToggleButton)window.FindName("CompareHours");
+                var ordersToggle = (ToggleButton)window.FindName("OrderChoiceToggle");
+                Require(panel.TranslatePoint(new Point(), window).Y == ordersToggle.TranslatePoint(new Point(), window).Y,
+                    "Comparison and order selection share a row");
+                panel.IsChecked = true;
                 await Layout(window);
                 var estimate = (TextBox)window.FindName("EstimateHours");
                 var result = (TextBlock)window.FindName("ComparisonResult");
@@ -231,7 +258,7 @@ internal static partial class Program
                 vm.Summary.SelectAllCommand.Execute(null);
                 Require(!vm.Summary.CanCompare && vm.Summary.Estimate == "" && vm.Summary.TotalHours == 90.5m,
                     "No cross-order estimate, unchanged totals");
-                panel.IsExpanded = false;
+                panel.IsChecked = false;
                 vm.RoleIndex = 0;
                 await vm.RoleChange;
                 vm.Number = "T-EDITOR";
