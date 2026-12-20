@@ -97,10 +97,14 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
 
     private const string Unit = "КБ Реакторов";
 
-    public Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role)
+    private readonly Dictionary<string, DepartmentOption> units = new(StringComparer.Ordinal)
+    {
+        [Unit] = new(1, Unit)
+    };
+    public Task<IReadOnlyList<DepartmentOption>> DepartmentsAsync(UserRole role)
     {
         Access.Demand(role, Operation.Add);
-        return Task.FromResult<IReadOnlyList<string>>(employees.Values.Select(e => e.DepartmentName).Distinct().Order().ToArray());
+        return Task.FromResult<IReadOnlyList<DepartmentOption>>(units.Values.OrderBy(d => d.Name).ToArray());
     }
 
     private static string Clean(string text) =>
@@ -175,7 +179,12 @@ internal sealed class DemoServices : IOrderService, IWorkService, IWorkEditor, I
             w.Hours == work.Hours && w.State == work.State && w.Started == work.Started &&
             w.Finished == work.Finished && Same(w.Name, work.Name))) throw new DuplicateWork();
 
-        if (person != null) employees.Add(person.Id, person);
+        if (person != null)
+        {
+            if (!units.ContainsKey(person.DepartmentName))
+                units.Add(person.DepartmentName, new(units.Count + 1, person.DepartmentName));
+            employees.Add(person.Id, person);
+        }
         if (kind != null) types.Add(kind.Id, kind);
         if (original == null)
         {

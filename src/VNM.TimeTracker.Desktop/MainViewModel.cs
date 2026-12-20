@@ -81,6 +81,7 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(TypePick));
         OnPropertyChanged(nameof(CanEnterDepartment));
         OnPropertyChanged(nameof(DepartmentText));
+        OnPropertyChanged(nameof(DepartmentId));
     }
 
     public string[] Roles { get; } = ["Руководитель", "Инженер", "Экономист"];
@@ -309,7 +310,7 @@ public partial class MainViewModel : ObservableObject
         Ready = journalReady = journalLoading = false;
         journal = [];
         ResetWork();
-        Departments = [];
+        DepartmentOptions = [];
         Engineers = [];
         Types = [];
         overviewByOrder = null;
@@ -559,7 +560,7 @@ public partial class MainViewModel : ObservableObject
                 (list, overview) = await ReadOverviewAsync(role, epoch, list);
             if (epoch != roleVersion) return false;
             var current = list.FirstOrDefault(o => o.Number == number) ?? list.FirstOrDefault();
-            string[] units = [];
+            DepartmentOption[] units = [];
             Employee[] staff = [];
             WorkType[] types = [];
             if (role == UserRole.Engineer)
@@ -620,7 +621,7 @@ public partial class MainViewModel : ObservableObject
 
             // Changing ItemsSource can clear two-way ComboBox selections synchronously.
             if (Ready) RememberDraft(Selected);
-            Departments = units;
+            DepartmentOptions = units;
             Engineers = staff;
             Types = types;
             Items = list;

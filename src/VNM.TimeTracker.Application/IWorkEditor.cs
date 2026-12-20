@@ -6,9 +6,11 @@ namespace VNM.TimeTracker.Application;
 public sealed record WorkInput(Work Value, string? EmployeeName = null,
     string? TypeName = null, string? Department = null);
 
+public sealed record DepartmentOption(int Id, string Name);
+
 public interface IWorkEditor
 {
-    Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role);
+    Task<IReadOnlyList<DepartmentOption>> DepartmentsAsync(UserRole role);
     Task<Work> CreateWorkAsync(UserRole role, WorkInput input);
     Task<Work> UpdateWorkAsync(UserRole role, Work original, WorkInput input);
 }

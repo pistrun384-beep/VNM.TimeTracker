@@ -214,6 +214,10 @@ internal static class Program
             var person = await db.Set<Employee>().SingleAsync(e => e.FullName == "Пробный Инженер");
             Check(vm.SuccessNotice && entry.EmployeeId == person.Id &&
                 person.DepartmentName == "Отдел испытаний", "one work in selected department");
+            vm.EmployeePick = vm.Engineers.Single(e => e.Id == person.Id);
+            Check(vm.DepartmentId == await db.Set<Department>().Where(d => d.Name == person.DepartmentName)
+                .Select(d => d.Id).SingleAsync(), "department identity follows employee");
+            vm.Executor = null;
             Console.WriteLine("REVIEW PostgreSQL: two departments, no premature write and one stored work OK");
 
             vm.EmployeeText = "Другая фамилия";

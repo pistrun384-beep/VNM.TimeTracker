@@ -14,6 +14,8 @@ public sealed class ProductionContext(DbContextOptions<ProductionContext> option
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<Department>().HasKey(d => d.Name).HasName("Department_pkey");
+        model.Entity<Department>().Property(d => d.Id).UseIdentityAlwaysColumn();
+        model.Entity<Department>().HasIndex(d => d.Id).IsUnique();
         model.Entity<Order>().HasKey(o => o.Number).HasName("Order_pkey");
         model.Entity<Employee>().HasKey(e => e.Id).HasName("Employee_pkey");
         model.Entity<WorkType>().HasKey(t => t.Id).HasName("WorkType_pkey");

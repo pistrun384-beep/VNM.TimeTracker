@@ -752,8 +752,9 @@ internal static partial class Program
             Closed.Add(number);
             return Task.CompletedTask;
         }
-        public Task<IReadOnlyList<string>> DepartmentsAsync(UserRole role) =>
-            Task.FromResult<IReadOnlyList<string>>(["Отдел А", "Отдел Б", "КБ Реакторов", "КБ  Реакторов"]);
+        public Task<IReadOnlyList<DepartmentOption>> DepartmentsAsync(UserRole role) =>
+            Task.FromResult<IReadOnlyList<DepartmentOption>>(
+                [new(10, "Отдел А"), new(5, "Отдел Б"), new(27, "КБ Реакторов"), new(12, "КБ  Реакторов")]);
         public bool Ambiguous { get; set; }
         public WorkInput? LastInput { get; private set; }
         public async Task<Work> CreateWorkAsync(UserRole role, WorkInput input)

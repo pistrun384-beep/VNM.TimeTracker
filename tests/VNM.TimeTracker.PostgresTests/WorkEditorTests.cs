@@ -33,15 +33,15 @@ public partial class BusinessTests
         await Assert.ThrowsAsync<ArgumentException>(() => service.CreateWorkAsync(Writer, new(work, number)));
         await Assert.ThrowsAsync<ArgumentException>(() => service.CreateWorkAsync(Writer,
             new(work with { WorkTypeId = int.MaxValue }, number, Department: unit)));
-        Assert.DoesNotContain(unit, await service.DepartmentsAsync(Writer));
+        Assert.DoesNotContain(await service.DepartmentsAsync(Writer), d => d.Name == unit);
         await Task.WhenAll(
             service.CreateWorkAsync(Writer, new(work, number, Department: unit)),
             service.CreateWorkAsync(Writer, new(work with { OrderNumber = number + "2" },
                 number + "2", Department: " контроль  " + number + " ")));
         var stored = Assert.Single(await service.DepartmentsAsync(Writer),
-            d => string.Equals(d, unit, StringComparison.OrdinalIgnoreCase));
+            d => string.Equals(d.Name, unit, StringComparison.OrdinalIgnoreCase));
         foreach (var order in new[] { number, number + "2" })
-            Assert.Equal(stored, Assert.Single(await service.JournalAsync(Writer, order)).DepartmentName);
+            Assert.Equal(stored.Name, Assert.Single(await service.JournalAsync(Writer, order)).DepartmentName);
     }
 
     [Fact]
