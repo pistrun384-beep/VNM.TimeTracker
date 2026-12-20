@@ -2,6 +2,7 @@ name: Portable Windows
 on:
   push:
     branches: [main, develop, feature/backend-combined-qa]
+    tags: ['v*']
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -44,7 +45,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $folder = Join-Path $env:RUNNER_TEMP 'ВНМ проверка'
           $exe = Join-Path $folder 'VNM.TimeTracker.Desktop.exe'
-          $version = "1.0.$env:GITHUB_RUN_NUMBER"
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)
           $info = Get-Content -LiteralPath (Join-Path $folder 'VERSION.txt')
           if ($info[0] -ne "VNM.TimeTracker $version" -or $info[1] -ne "Commit $env:GITHUB_SHA") { throw 'Incorrect VERSION.txt' }
           if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne "$version+$env:GITHUB_SHA") { throw 'Incorrect binary' }
@@ -90,3 +91,72 @@ jobs:
                   $p.Dispose()
               }
           }
+) { $Matches[1] } else { "1.0.$env:GITHUB_RUN_NUMBER" }
+          $info = Get-Content -LiteralPath (Join-Path $folder 'VERSION.txt')
+          if ($info[0] -ne "VNM.TimeTracker $version" -or $info[1] -ne "Commit $env:GITHUB_SHA") { throw 'Incorrect VERSION.txt' }
+          if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne "$version+$env:GITHUB_SHA") { throw 'Incorrect binary' }
+          if (!(Test-Path -LiteralPath (Join-Path $folder 'START.txt'))) { throw 'Missing START.txt' }
+          Remove-Item Env:VNM_CONNECTION -ErrorAction SilentlyContinue
+          $env:DOTNET_MULTILEVEL_LOOKUP = '0'
+          foreach ($i in 1,2) {
+              $p = Start-Process -FilePath $exe -WorkingDirectory $folder -PassThru
+              try {
+                  $timer = [Diagnostics.Stopwatch]::StartNew()
+                  do {
+                      Start-Sleep -Milliseconds 300
+                      $p.Refresh()
+                      if ($p.HasExited -or $timer.Elapsed.TotalSeconds -gt 40) { throw 'Window not available' }
+                  } until ($p.MainWindowHandle -ne 0 -and $p.Responding)
+                  $root = Join-Path $env:LOCALAPPDATA 'VNM.TimeTracker/portable'
+                  if ($p.MainWindowTitle -notlike 'Волгограднефтемаш*') {
+                      Get-Content "$root/initdb.log" -Tail 10 -ErrorAction SilentlyContinue
+                      throw "Unexpected window: $($p.MainWindowTitle)"
+                  }
+                  $pidFile = Join-Path $root 'data/postmaster.pid'
+                  $serverInfo = Get-Content $pidFile
+                  $port = $serverInfo[3]
+                  # Use the same code-page-compatible directory as the local server.
+                  $serverPath = (Get-Process -Id ([int]$serverInfo[0])).Path
+                  $client = Join-Path (Split-Path $serverPath) 'psql.exe'
+                  if (!(Test-Path -LiteralPath $client)) { throw 'Packaged psql missing' }
+                  $key = [Security.Cryptography.ProtectedData]::Unprotect(
+                      [IO.File]::ReadAllBytes("$root/credentials.bin"), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+                  try {
+                      $env:PGPASSWORD = [Convert]::ToHexString($key,32,32)
+                      $sql = if ($i -eq 1) {
+                          'INSERT INTO "Order" ("Number","Designation","Name","IsCompleted") VALUES (''CI-42'',''КД'',''Проверка'',false) RETURNING "Number"'
+                      } else { 'SELECT "Number" FROM "Order" WHERE "Number"=''CI-42''' }
+                      $result = & $client -X -h 127.0.0.1 -p $port -U vnm_user -d vnm_timetracker -Atq -v ON_ERROR_STOP=1 -c $sql
+                      if ($LASTEXITCODE -or $result -ne 'CI-42') { throw 'Missing persistent order' }
+                  } finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+                  if (!$p.CloseMainWindow() -or !$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw 'Failed to close' }
+                  if (Test-Path $pidFile) { throw 'Database did not stop' }
+                  Write-Host "OK downloaded EXE launch $i and normal exit, $version+$env:GITHUB_SHA"
+              } finally {
+                  if (!$p.HasExited) { $p.Kill() }
+                  $p.Dispose()
+              }
+          }
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: [package, verify-download]
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified portable build
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.package.outputs.package }}
+          path: ./release
+      - name: Create ZIP for end users
+        shell: pwsh
+        run: |
+          Compress-Archive -Path './release/*' -DestinationPath './VNM.TimeTracker-win-x64.zip' -CompressionLevel Optimal
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: VNM.TimeTracker ${{ github.ref_name }}
+          generate_release_notes: true
+          files: VNM.TimeTracker-win-x64.zip
