@@ -32,6 +32,8 @@
 ## Какие доказательства приложить
 
 - [Базовая проверка](https://github.com/pistrun384-beep/VNM.TimeTracker/actions/runs/50489480990) — WPF, перезапуск, 8 модульных и 39 тестов PostgresTests. Числа относятся к версии 52df79a.
+- В совместном локальном прогоне напарника с [#50](https://github.com/pistrun384-beep/VNM.TimeTracker/pull/50) и [#57](https://github.com/pistrun384-beep/VNM.TimeTracker/pull/57) на PostgreSQL 17 и 19 прошло по 40 интеграционных тестов. [Протокол автора](https://github.com/pistrun384-beep/VNM.TimeTracker/pull/57) предшествует расширению проверки ФИО. Для новой сборки заново указать SHA и результаты.
+- [Интерфейс](https://github.com/pistrun384-beep/VNM.TimeTracker/pull/55) и [образцы Excel](https://github.com/pistrun384-beep/VNM.TimeTracker/pull/56) требуют приёмки на Windows. В extended.xlsx добавлено 2,75 ч, поэтому итог равен 90,75 ч. Для показа на данных Setup оставить 90,5 ч.
 - [#48](https://github.com/pistrun384-beep/VNM.TimeTracker/pull/48) — отрицательная проверка пропуска пустого заказа при повторном чтении.
 - [#50](https://github.com/pistrun384-beep/VNM.TimeTracker/pull/50) — контроль качества без изменения записей. Совпадение имён само по себе не доказывает дублирование.
 - [#51](https://github.com/pistrun384-beep/VNM.TimeTracker/pull/51) — один повтор чтения при временном сбое. После неподтверждённой записи сначала обновить журнал.
