@@ -23,3 +23,47 @@ VNM.TimeTracker помогает экономисту «Волгограднеф
 2. **Инженер → Журнал работ** — добавьте к заказу три работы со статусом «Завершена» на 20, 64 и 4 часа.
 3. **Руководитель → Заказы** — закройте заказ.
 4. **Экономист → Отчёты** — выберите только «Реактор». Итог должен составить **88 часов**.
+
+## Схема базы данных PostgreSQL
+
+```mermaid
+erDiagram
+    Department ||..o{ Employee : "включает"
+    Employee ||..o{ Work : "выполняет"
+    Order ||..o{ Work : "содержит"
+    WorkType ||..o{ Work : "определяет тип"
+    Department {
+        text Name PK
+        integer Id UK
+        text Code
+    }
+    Employee {
+        integer Id PK
+        text FullName
+        text Position
+        text DepartmentName FK
+        integer Role
+        boolean IsActive
+    }
+    Order {
+        text Number PK
+        text Designation
+        text Name
+        boolean IsCompleted
+    }
+    WorkType {
+        integer Id PK
+        text Name
+    }
+    Work {
+        integer Id PK
+        text Name
+        integer WorkTypeId FK
+        numeric Hours "numeric(10,2)"
+        text OrderNumber FK
+        integer EmployeeId FK
+        integer State
+        date Started
+        date Finished "может быть NULL"
+    }
+```
