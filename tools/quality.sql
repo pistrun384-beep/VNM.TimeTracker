@@ -19,7 +19,10 @@ WITH checks AS (
     UNION ALL
     SELECT 'review', 'same_name_in_department', count(*) FROM (
         SELECT 1 FROM "Employee" WHERE "IsActive" AND "Role" = 1
-        GROUP BY "DepartmentName", lower(btrim(regexp_replace("FullName", '[[:space:]]+', ' ', 'g')))
+        GROUP BY "DepartmentName", lower(translate(
+            btrim(regexp_replace("FullName", '[[:space:]]+', ' ', 'g')),
+            'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ',
+            'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'))
         HAVING count(*) > 1
     ) names
     UNION ALL

@@ -20,7 +20,10 @@ public partial class BusinessTests
             INSERT INTO "Order" ("Number","IsCompleted") VALUES ('A',true),('B',false);
             INSERT INTO "WorkType" ("Id") VALUES (1);
             INSERT INTO "Employee" ("Id","FullName","DepartmentName","Role","IsActive") VALUES
-                (1,'Ivan A','A',1,true),(2,'  ivan  A','A',1,true),(3,'Ivan A','B',1,true);
+                (1,'Ivan A','A',1,true),(2,'  ivan  A','A',1,true),(3,'Ivan A','B',1,true),
+                (4,'Иванов Ё','КБ',1,true),(5,'  иванов  ё ','КБ',1,true),(6,'ИВАНОВ Ё','КБ',1,true),
+                (7,'Иванов Ё','ОТК',1,true),(8,'иванов ё','ОТК',1,false),
+                (9,'иванов ё','ОТК',2,true);
             INSERT INTO "Work" ("OrderNumber","Name","EmployeeId","WorkTypeId","Hours","State","Started","Finished")
             VALUES ('A','X',1,1,24,2,current_date,current_date),
                    ('A','X',1,1,24,2,current_date,current_date),
@@ -38,8 +41,9 @@ public partial class BusinessTests
             actual.Add(reader.GetString(0) + "/" + reader.GetString(1), reader.GetInt64(2));
         Assert.Equal(8, actual.Count);
         Assert.Equal(2L, actual["error/invalid_period"]);
+        Assert.Equal(2L, actual["review/same_name_in_department"]);
         foreach (var key in new[] { "info/empty_orders", "error/closed_with_active_work", "error/invalid_hours",
-                     "error/missing_reference", "review/hours_above_calendar", "review/same_name_in_department",
+                     "error/missing_reference", "review/hours_above_calendar",
                      "review/matching_works" })
             Assert.Equal(1L, actual[key]);
     }
