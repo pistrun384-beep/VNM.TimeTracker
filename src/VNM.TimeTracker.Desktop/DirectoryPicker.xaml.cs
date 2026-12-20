@@ -51,8 +51,8 @@ public partial class DirectoryPicker : UserControl
 
     internal static Option[] Choices(IEnumerable items) => items.Cast<object>().Select(item => new Option(item, item switch
     {
-        Employee e => $"{e.FullName} · {e.DepartmentName}",
-        WorkType t => t.Name,
+        Employee e => $"{e.FullName} · {e.DepartmentName} · ID {e.Id}",
+        WorkType t => $"{t.Name} · ID {t.Id}",
         string department => department,
         _ => throw new ArgumentException("Unknown directory item.")
     })).OrderBy(item => item.Label, Alphabet).ToArray();
@@ -70,6 +70,10 @@ public partial class DirectoryPicker : UserControl
 
     private void CloseList(object sender, EventArgs e)
     {
+        // Only release a capture still owned by this closed popup, never the main scrollbar.
+        if (!MenuPopup.IsOpen && Mouse.Captured is UIElement owner &&
+            (owner == MenuPopup || owner == MenuPopup.Child || MenuPopup.Child.IsAncestorOf(owner)))
+            owner.ReleaseMouseCapture();
         Results.ItemsSource = null;
         options = [];
         Search.Clear();

@@ -97,6 +97,23 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="ExportFormat" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="16,9">
+                        <ContentPresenter ContentSource="Header"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <Style x:Key="ReportToggle" TargetType="ToggleButton">
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -405,6 +422,7 @@
         <Setter Property="SelectionUnit" Value="FullRow"/>
     </Style>
     <Style TargetType="DataGridCell">
+        <Setter Property="TextBlock.TextAlignment" Value="Center"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Style.Triggers>
@@ -415,6 +433,8 @@
         </Style.Triggers>
     </Style>
     <Style TargetType="DataGridColumnHeader">
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Background" Value="{DynamicResource Soft}"/>
         <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
         <Setter Property="Padding" Value="10,10"/>
@@ -423,6 +443,7 @@
         <Setter Property="BorderThickness" Value="0"/>
     </Style>
     <Style TargetType="TextBlock" x:Key="Cell">
+        <Setter Property="TextAlignment" Value="Center"/>
         <Setter Property="Margin" Value="10,8"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="TextWrapping" Value="Wrap"/>

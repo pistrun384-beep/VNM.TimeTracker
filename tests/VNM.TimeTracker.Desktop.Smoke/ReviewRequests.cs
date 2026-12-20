@@ -1,0 +1,159 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using VNM.TimeTracker.Application;
+using VNM.TimeTracker.Desktop;
+using VNM.TimeTracker.Domain;
+
+internal static partial class Program
+{
+    private static async Task ExercisePicker(MainWindow window, DirectoryPicker picker, string query,
+        object first, object second, MainViewModel model)
+    {
+        async Task Open()
+        {
+            picker.Opener.BringIntoView();
+            await Layout(window);
+            picker.MenuPopup.IsOpen = true;
+            await Layout(window);
+            picker.Search.Text = query;
+            await Layout(window);
+            Require(picker.Results.Items.Count == 2, "Filtered " + query);
+        }
+
+        void KeyPress(Key key)
+        {
+            picker.Search.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(picker.Search), Environment.TickCount, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        }
+
+        await Open();
+        var row = (ListBoxItem)picker.Results.ItemContainerGenerator.ContainerFromIndex(1);
+        row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            { RoutedEvent = Mouse.MouseUpEvent });
+        await Layout(window);
+        Require(!picker.MenuPopup.IsOpen && Equals(picker.SelectedItem, second), "Mouse selects second " + query);
+
+        await Open();
+        KeyPress(Key.Up);
+        KeyPress(Key.Down);
+        Require(picker.Results.SelectedIndex == 1, "Down " + query);
+        KeyPress(Key.Up);
+        KeyPress(Key.Enter);
+        await Layout(window);
+        Require(!picker.MenuPopup.IsOpen && Equals(picker.SelectedItem, first), "Enter selects first " + query);
+
+        await Open();
+        picker.Search.Text = query.ToUpperInvariant();
+        KeyPress(Key.Down);
+        Require(picker.Results.SelectedIndex == 1, "Highlight before Esc " + query);
+        KeyPress(Key.Escape);
+        await Layout(window);
+        Require(!picker.MenuPopup.IsOpen && Equals(picker.SelectedItem, first) &&
+            model.TaskName == "Черновик" && model.Hours == "3,5", "Escape preserves selection and draft " + query);
+        await Open();
+        KeyPress(Key.Down);
+        KeyPress(Key.Enter);
+        await Layout(window);
+        Require(Equals(picker.SelectedItem, second), "Enter selects second " + query);
+    }
+
+    private static async Task CheckReviewRequests(MainWindow window, App app)
+    {
+        var order = new Order("A", "КД", "Проверка прокрутки", false);
+        var day = new DateOnly(2026, 12, 10);
+        var rows = Enumerable.Range(1, 60).Select(i => new ReportRow(
+            new Work(i, "Проверка длинного наименования " + i, 1, 0, "A", 1, WorkState.InProgress, day, null),
+            "Иванов Иван Иванович", "Отдел А", "Сверка")).ToArray();
+        var service = new TestServices([new(order, rows, 0)])
+        {
+            TaskTypes = [new(1, "Сверка"), new(2, "Сверка"), new(3, "Анализ")]
+        };
+        service.Staff = [service.Staff[0], service.Staff[0] with { Id = 4 }, service.Staff[1] with { Id = 8, FullName = "Другой" }];
+        var model = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 1 };
+        await model.RefreshCommand.ExecuteAsync(null);
+        model.NavigateCommand.Execute("workspace");
+        window.DataContext = model;
+        window.Width = window.MinWidth;
+        window.Height = window.MinHeight;
+        model.TaskName = "Черновик";
+        model.Hours = "3,5";
+        await Layout(window);
+        var staff = (DirectoryPicker)window.FindName("EmployeeList");
+        var types = (DirectoryPicker)window.FindName("TypeList");
+        var departments = (DirectoryPicker)window.FindName("DepartmentList");
+        await ExercisePicker(window, departments, "отдел", "Отдел А", "Отдел Б", model);
+        Require(model.Department == "Отдел Б", "Department reaches draft");
+        await ExercisePicker(window, staff, "инженер а", service.Staff[0], service.Staff[1], model);
+        await ExercisePicker(window, types, "свер", service.TaskTypes[0], service.TaskTypes[1], model);
+        Require(((TextBlock)window.FindName("EmployeeIdentity")).Text.Contains("ID 4") &&
+            ((TextBlock)window.FindName("TypeIdentity")).Text == "ID 2", "Selected identities visible");
+        await model.AddCommand.ExecuteAsync(null);
+        Require(service.LastInput is { Value.EmployeeId: 4, Value.WorkTypeId: 2 }, "Identical labels save the selected IDs");
+
+        var journal = (DataGrid)window.FindName("Journal");
+        var workspace = (ScrollViewer)window.FindName("WorkspaceScroll");
+        var action = journal.Columns.Single(c => Equals(c.Header, "Действия"));
+        foreach (bool dark in new[] { false, true })
+        {
+            app.ApplyTheme(dark);
+            foreach (int role in new[] { 0, 2, 1 })
+            {
+                model.RoleIndex = role;
+                await model.RoleChange;
+                await Layout(window);
+                Require(action.Visibility == (role == 1 ? Visibility.Visible : Visibility.Collapsed), "Action column by role");
+                Require(Descendants<DataGridColumnHeader>(journal).Where(h => h.Column != null).All(h =>
+                    h.HorizontalContentAlignment == HorizontalAlignment.Center &&
+                    h.VerticalContentAlignment == VerticalAlignment.Center), "Centered column headers");
+            }
+        }
+        journal.ScrollIntoView(journal.Items[0], action);
+        await Layout(window);
+        Require(Descendants<Button>(journal).Any(b => b.IsVisible && b.Command == model.EditWorkCommand &&
+            b.CommandParameter is int && b.HorizontalAlignment == HorizontalAlignment.Center), "Action accessible at minimum width");
+
+        staff.MenuPopup.IsOpen = true;
+        await Layout(window);
+        staff.MenuPopup.IsOpen = false;
+        await model.RefreshCommand.ExecuteAsync(null);
+        await Layout(window);
+        Require(workspace.IsEnabled && !staff.MenuPopup.IsOpen && !staff.Results.IsMouseCaptureWithin,
+            "No stale picker capture after close and refresh");
+        var inner = Descendants<ScrollViewer>(journal).First(v => v.ScrollableHeight > 0);
+        workspace.ScrollToVerticalOffset(workspace.ScrollableHeight / 2);
+        inner.ScrollToTop();
+        await Layout(window);
+        var before = workspace.VerticalOffset;
+        bool Wheel(int delta)
+        {
+            var args = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+                { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+            inner.RaiseEvent(args);
+            return args.Handled;
+        }
+        Require(!Wheel(-120), "Inner scroll retains wheel away from boundary");
+        Require(Wheel(120), "Upper boundary forwards wheel");
+        await Layout(window);
+        Require(workspace.VerticalOffset < before, "Workspace scrolls up");
+        inner.ScrollToBottom();
+        await Layout(window);
+        before = workspace.VerticalOffset;
+        Require(Wheel(-120), "Lower boundary forwards wheel");
+        await Layout(window);
+        Require(workspace.VerticalOffset > before, "Workspace scrolls down");
+        workspace.ScrollToTop();
+        await Layout(window);
+        var bar = Descendants<ScrollBar>(workspace).First(b => b.TemplatedParent == workspace && b.Orientation == Orientation.Vertical);
+        var thumb = ((Track)bar.Template.FindName("PART_Track", bar)).Thumb;
+        thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+        thumb.RaiseEvent(new DragDeltaEventArgs(0, 20) { RoutedEvent = Thumb.DragDeltaEvent });
+        thumb.RaiseEvent(new DragCompletedEventArgs(0, 20, false) { RoutedEvent = Thumb.DragCompletedEvent });
+        await Layout(window);
+        Require(workspace.VerticalOffset > 0, "Workspace thumb works after refresh");
+        Console.WriteLine("OK: three directory pickers, duplicate IDs, keyboard, mouse, role actions, scroll boundaries and thumb.");
+    }
+}

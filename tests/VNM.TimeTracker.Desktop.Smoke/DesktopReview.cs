@@ -82,7 +82,7 @@ internal static partial class Program
         await Layout(window);
         Require(demo.SuccessNotice && demo.Total == "100000087,99 ч", "Large total and single department");
         var table = (DataGrid)window.FindName("Journal");
-        table.ScrollIntoView(table.Items[table.Items.Count - 1], table.Columns.Last());
+        table.ScrollIntoView(table.Items[table.Items.Count - 1], table.Columns.Single(c => Equals(c.Header, "Часы")));
         await Layout(window);
         var hours = Descendants<TextBlock>(table).First(t => t.Text == "99999999,99 ч");
         var measure = new TextBlock { Text = hours.Text, FontFamily = hours.FontFamily, FontSize = hours.FontSize };
@@ -175,7 +175,7 @@ internal static partial class Program
             "Refresh keeps draft but not consent");
         service.Staff = [.. service.Staff, service.Staff[0] with { Id = 9, DepartmentName = "Отдел Б" }];
         await vm.RefreshCommand.ExecuteAsync(null);
-        Require(!vm.ShowEmployeeConfirmation && !vm.CanAdd && vm.DirectoryHint.Contains("подразделения") && !vm.DirectoryHint.Contains("ID"),
+        Require(!vm.ShowEmployeeConfirmation && !vm.CanAdd && vm.DirectoryHint.Contains("подразделению") && vm.DirectoryHint.Contains("ID"),
             "Two existing namesakes require ID");
         await vm.AddCommand.ExecuteAsync(null);
         Require(service.Writes == 2, "Ambiguous name blocked");

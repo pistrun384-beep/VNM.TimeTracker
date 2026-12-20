@@ -61,9 +61,9 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
     private const string DepartmentHint = "Для нового исполнителя выберите подразделение.";
-    public string DirectoryHint => People != null || match == NameMatch.ChooseId ? "Выберите исполнителя из списка с учётом подразделения."
+    public string DirectoryHint => People != null || match == NameMatch.ChooseId ? "Выберите исполнителя по подразделению и ID."
         : ShowEmployeeConfirmation ? "Такое ФИО есть в другом отделе. Выберите исполнителя из списка или подтвердите создание тёзки."
-        : Kinds != null ? "Выберите тип работы из списка."
+        : Kinds != null ? "Выберите тип работы по ID."
         : NeedsDepartment ? DepartmentHint
         : string.IsNullOrWhiteSpace(EmployeeText) ? "Можно выбрать исполнителя и тип из списков справа."
         : "Введите данные или выберите их из списков. У каждого заказа свой черновик.";
@@ -227,6 +227,9 @@ public partial class MainViewModel : ObservableObject
     public string Overall => Dashboard.Hours;
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
+    public bool ShowActions => Engineer && Editable && !Editing &&
+        journal.Any(r => r.Work.State is WorkState.InProgress or WorkState.Paused);
+
     public IEnumerable<object> Rows
     {
         get
@@ -278,6 +281,7 @@ public partial class MainViewModel : ObservableObject
     private void UpdateJournal()
     {
         OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(ShowActions));
         OnPropertyChanged(nameof(Rows));
     }
 
