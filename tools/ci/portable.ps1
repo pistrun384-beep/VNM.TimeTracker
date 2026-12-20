@@ -1,14 +1,35 @@
+﻿[CmdletBinding()]
+param([switch]$Local, [ValidateSet('17','18','19')][string]$PgMajor)
+
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true') { throw 'CI only' }
+if (!$Local -and $env:GITHUB_ACTIONS -ne 'true') { throw 'Use -Local for a local Windows build.' }
+if (!$Local) { $PgMajor = '17' }
+if (!$PgMajor) {
+    foreach ($candidate in @(19,17,18)) {
+        if (Test-Path "$env:ProgramFiles\PostgreSQL\$candidate\bin\postgres.exe") {
+            $PgMajor = "$candidate"
+            break
+        }
+    }
+}
+if (!$PgMajor) { throw 'PostgreSQL 19, 17 or 18 is required on the build PC.' }
+$pg = Join-Path $env:ProgramFiles "PostgreSQL\$PgMajor"
+if (!(Test-Path -LiteralPath "$pg\bin\postgres.exe")) { throw "Missing $pg\bin\postgres.exe" }
+Push-Location (Resolve-Path "$PSScriptRoot\..\..").Path
+$stage = $null
+try {
 $sha = (git rev-parse HEAD).Trim()
 if ($LASTEXITCODE -or $sha -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify commit' }
-$version = "1.0.$env:GITHUB_RUN_NUMBER"
+$version = if ($Local) { '1.0.0-rc' } else { "1.0.$env:GITHUB_RUN_NUMBER" }
 $info = "$version+$sha"
 $package = "VNM.TimeTracker-win-x64-$version-$($sha.Substring(0,8))"
-$out = Join-Path $env:RUNNER_TEMP 'vnm-portable'
+if ($Local) {
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ('vnm-publish-' + [guid]::NewGuid().ToString('N'))
+    $out = Join-Path $stage 'app'
+} else { $out = Join-Path $env:RUNNER_TEMP 'vnm-portable' }
 New-Item -ItemType Directory -Path $out | Out-Null
 dotnet publish src/VNM.TimeTracker.Desktop -c Release -r win-x64 --self-contained true `
-    -o $out "-p:Version=$version" "-p:InformationalVersion=$info" `
+    -o $out "-p:VnmPgMajor=$PgMajor" "-p:Version=$version" "-p:InformationalVersion=$info" `
     -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false
 if ($LASTEXITCODE) { throw 'Publish failed' }
 
@@ -36,16 +57,16 @@ try {
         Write-Host "OK: EXE icon matches source ($($actual.Width) px)"
     } finally { $expected.Dispose(); $actual.Dispose() }
 } finally { $source.Dispose(); $embedded.Dispose() }
-@("VNM.TimeTracker $version", "Commit $sha",
-  "Build $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID") |
-    Set-Content "$out/VERSION.txt" -Encoding utf8
+$origin = if ($Local) { 'Local Windows build' } else {
+    "Build $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+}
+@("VNM.TimeTracker $version", "Commit $sha", $origin) | Set-Content "$out/VERSION.txt" -Encoding utf8
 Copy-Item tools/ci/START.txt $out
 
-# Copy the runner's installed PostgreSQL distribution. No database or credentials in the ZIP.
-$pg = Join-Path $env:ProgramFiles 'PostgreSQL/17'
+# Stage only runtime files, never the source cluster or profile.
 $runtime = Join-Path $out 'postgres'
 New-Item -ItemType Directory -Path "$runtime/bin" -Force | Out-Null
-foreach ($file in 'postgres.exe','initdb.exe','pg_ctl.exe','psql.exe','pg_dump.exe','pg_restore.exe','*.dll') {
+foreach ($file in 'postgres.exe','initdb.exe','pg_ctl.exe','psql.exe','createdb.exe','pg_dump.exe','pg_restore.exe','*.dll') {
     Copy-Item "$pg/bin/$file" "$runtime/bin/"
 }
 foreach ($folder in 'lib','share') { Copy-Item "$pg/$folder" $runtime -Recurse }
@@ -53,9 +74,34 @@ Copy-Item tools/ci/POSTGRES-COPYRIGHT.txt $runtime
 Get-ChildItem $pg -File | Where-Object Name -Match 'license|copyright|notice|readme' |
     Copy-Item -Destination $runtime
 $pgVersion = & "$runtime/bin/postgres.exe" --version
-if ($LASTEXITCODE -or $pgVersion -notmatch 'PostgreSQL.*17\.') { throw 'Expected PostgreSQL 17' }
-Add-Content "$out/VERSION.txt" $pgVersion
+if ($LASTEXITCODE -or $pgVersion -notmatch "PostgreSQL.* $PgMajor\.") { throw "Expected PostgreSQL $PgMajor" }
+Add-Content "$out/VERSION.txt" $pgVersion -Encoding utf8
 Write-Host $pgVersion
+
+if ($Local) {
+    # Never start the desktop here. The operator's local cluster must stay untouched.
+    $forbidden = Get-ChildItem -LiteralPath $out -File -Recurse -Force | Where-Object {
+        $_.Name -match '^(PG_VERSION|postmaster\.pid|credentials\.bin|bootstrap\.tmp|pgpass\.conf|\.pgpass|postgresql\.conf|pg_hba\.conf|\.env)$|\.(dump|backup|pfx|key|pem)$'
+    }
+    if ($forbidden) { throw "Unexpected private or data file: $($forbidden[0].Name)" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = Join-Path $stage 'candidate.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($out, $zip)
+    $expanded = Join-Path $stage 'unpacked'
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $expanded)
+    foreach ($item in 'VNM.TimeTracker.Desktop.exe','coreclr.dll','PresentationFramework.dll','START.txt','VERSION.txt') {
+        if (!(Test-Path -LiteralPath "$expanded\$item" -PathType Leaf)) { throw "Incomplete ZIP: $item" }
+    }
+    & "$PSScriptRoot\..\check-local-db.ps1" -Bin "$expanded\postgres\bin"
+    $dest = Join-Path (Get-Location).Path 'artifacts'
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    $name = "$package-pg$PgMajor-$(Get-Date -Format yyyyMMdd-HHmmss).zip"
+    $target = Join-Path $dest $name
+    [IO.File]::Copy($zip, $target, $false)
+    Write-Host "OK ZIP: $target"
+    Write-Host "SHA256: $((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash)"
+    return
+}
 
 # Launch outside the checkout with no inherited connection or global runtime lookup.
 Remove-Item Env:VNM_CONNECTION -ErrorAction SilentlyContinue
@@ -79,3 +125,9 @@ try {
     $process.Dispose()
 }
 "package=$package" >> $env:GITHUB_OUTPUT
+} finally {
+    Pop-Location
+    if ($stage -and (Test-Path -LiteralPath $stage)) {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

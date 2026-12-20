@@ -13,6 +13,13 @@ namespace VNM.TimeTracker.Desktop;
 // One private cluster per Windows profile. Never start, stop or migrate an external server.
 internal sealed class LocalPostgres : IDisposable
 {
+#if VNM_PG19
+    private const string ServerMajor = "19";
+#elif VNM_PG18
+    private const string ServerMajor = "18";
+#else
+    private const string ServerMajor = "17";
+#endif
     private string bin = Path.Combine(AppContext.BaseDirectory, "postgres", "bin");
     private string root = Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "VNM.TimeTracker", "portable");
@@ -89,8 +96,8 @@ internal sealed class LocalPostgres : IDisposable
             finally { File.Delete(pwfile); }
         }
 
-        if (File.ReadAllText(Path.Combine(Data, "PG_VERSION")).Trim() != "17")
-            throw new InvalidOperationException("Эта сборка рассчитана на локальную базу PostgreSQL 17. Нужен перенос данных.");
+        if (File.ReadAllText(Path.Combine(Data, "PG_VERSION")).Trim() != ServerMajor)
+            throw new InvalidOperationException($"Эта сборка рассчитана на локальную базу PostgreSQL {ServerMajor}. Нужен перенос данных.");
         // Reuse a surviving server only after validating its identity and credentials.
         int port;
         if (File.Exists(Path.Combine(Data, "postmaster.pid")) && Running())
