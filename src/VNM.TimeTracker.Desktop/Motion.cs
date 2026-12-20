@@ -5,7 +5,7 @@ using System.Windows.Media.Animation;
 
 namespace VNM.TimeTracker.Desktop;
 
-public enum Entrance { None, Rise, Fade, Bar }
+public enum Entrance { None, Fade, Bar }
 
 public static class Motion
 {
@@ -28,7 +28,6 @@ public static class Motion
 
     private static readonly DoubleAnimation Light = Transition(0, 1, 90);
     private static readonly DoubleAnimation Dim = Transition(1, 0, 125);
-    private static readonly DoubleAnimation Rise = Transition(5, 0, 155);
     private static readonly DoubleAnimation Fade = Transition(.72, 1, 120);
     private static readonly DoubleAnimation Grow = Transition(0, 1, 235);
     private static readonly DoubleAnimation Turn = Transition(-60, 0, 180);
@@ -69,12 +68,6 @@ public static class Motion
         bool play = element.IsVisible && GetEnabled(element);
         switch (GetShow(element))
         {
-            case Entrance.Rise:
-                if (play && element.RenderTransform == Transform.Identity)
-                    element.RenderTransform = new TranslateTransform();
-                if (element.RenderTransform is TranslateTransform shift)
-                    shift.BeginAnimation(TranslateTransform.YProperty, play ? Rise : null);
-                break;
             case Entrance.Bar:
                 if (play && element.RenderTransform == Transform.Identity)
                     element.RenderTransform = new ScaleTransform();

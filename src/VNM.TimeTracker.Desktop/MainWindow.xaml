@@ -114,7 +114,7 @@
     </Border>
     <Grid>
     <Grid IsEnabled="{Binding Available}">
-      <local:Overview Visibility="{Binding Overview, Converter={StaticResource Visible}}"/>
+      <local:Overview x:Name="OverviewPage" Visibility="{Binding Overview, Converter={StaticResource Visible}}"/>
       <DockPanel Visibility="{Binding InWorkspace, Converter={StaticResource Visible}}">
         <Border DockPanel.Dock="Left" Width="248" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Background="{DynamicResource Surface}"
                 Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
@@ -217,7 +217,7 @@
         </Border>
         <ScrollViewer x:Name="WorkspaceScroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">
          <StackPanel Margin="18,20,18,0">
-          <DockPanel local:Motion.Show="Rise" Margin="0,0,0,16">
+          <DockPanel x:Name="WorkspaceHeader" Margin="0,0,0,16">
            <Button x:Name="ExportButton" DockPanel.Dock="Right" Visibility="{Binding Economist, Converter={StaticResource Visible}}"
                    IsEnabled="{Binding Summary.CanExport}" Click="OpenExport" AutomationProperties.Name="Экспорт в JSON или XML"
                    ToolTip="Сохранить итоги и завершённые работы по выбранным заказам">
@@ -244,7 +244,7 @@
            </Button>
            <TextBlock FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Heading}"/>
           </DockPanel>
-          <Border Style="{StaticResource Card}" local:Motion.Show="Rise" Visibility="{Binding Economist, Converter={StaticResource Visible}}">
+          <Border Style="{StaticResource Card}" x:Name="ReportPanel" Visibility="{Binding Economist, Converter={StaticResource Visible}}">
            <StackPanel DataContext="{Binding Summary}">
             <Grid Margin="0,0,0,14">
              <Grid.ColumnDefinitions>
@@ -459,7 +459,7 @@
             </StackPanel>
            </DockPanel>
           </Border>
-          <Border Style="{StaticResource Card}" local:Motion.Show="Rise" Visibility="{Binding Manager, Converter={StaticResource Visible}}" IsEnabled="{Binding Ready}">
+          <Border Style="{StaticResource Card}" x:Name="OrderPanel" Visibility="{Binding Manager, Converter={StaticResource Visible}}" IsEnabled="{Binding Ready}">
            <StackPanel>
             <TextBlock FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10" Text="Новый заказ"/>
             <Grid KeyboardNavigation.TabNavigation="Local">
@@ -487,7 +487,7 @@
             </Grid>
            </StackPanel>
           </Border>
-          <Border Style="{StaticResource Card}" x:Name="EditorCard" local:Motion.Show="Rise" Visibility="{Binding Engineer, Converter={StaticResource Visible}}">
+          <Border Style="{StaticResource Card}" x:Name="EditorCard" Visibility="{Binding Engineer, Converter={StaticResource Visible}}">
            <StackPanel>
             <DockPanel Margin="0,0,0,8" local:Motion.Show="Fade" Visibility="{Binding Editing, Converter={StaticResource Visible}}">
              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Command="{Binding CancelEditCommand}" Content="Отменить правку"/>

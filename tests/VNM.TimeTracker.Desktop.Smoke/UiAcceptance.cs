@@ -16,10 +16,10 @@ internal static partial class Program
         var button = (Button)window.FindName("ThemeSwitch");
         var layer = (Border)button.Template.FindName("HoverLayer", button);
         var size = card.RenderSize;
-        Require(card.IsVisible && Motion.GetShow(card) == Entrance.Rise && !layer.IsHitTestVisible,
+        Require(card.IsVisible && Motion.GetShow(card) == Entrance.None && !layer.IsHitTestVisible,
             "Editor entrance and non-interactive hover layer");
         bool enabled = Motion.GetEnabled(window);
-        Require(enabled ? card.RenderTransform is TranslateTransform : card.RenderTransform.Value.IsIdentity, "Editor uses the window motion policy");
+
         Motion.SetLit(layer, false);
         await Task.Delay(180);
         for (int i = 0; i < 16; i++) Motion.SetLit(layer, i % 2 == 0);
@@ -36,6 +36,23 @@ internal static partial class Program
         layer.ClearValue(Motion.LitProperty);
         Require(button.IsMouseOver == Motion.GetLit(layer), "Template still controls hover");
         Console.WriteLine("OK: motion, rapid hover reversals, stable editor, animations=" + enabled);
+    }
+
+    private static async Task CheckStationary(MainWindow window, params FrameworkElement[] panels)
+    {
+        Rect Bounds(FrameworkElement panel) => new(panel.TranslatePoint(new Point(), window), panel.RenderSize);
+        var initial = panels.Select(Bounds).ToArray();
+        foreach (int delay in new[] { 0, 50, 150 })
+        {
+            await Task.Delay(delay);
+            await Layout(window);
+            for (int i = 0; i < panels.Length; i++)
+            {
+                var panel = panels[i];
+                Require(panel.IsVisible && panel.RenderTransform.Value.IsIdentity && Bounds(panel) == initial[i],
+                    $"Stationary navigation: {panel.Name} {initial[i]} -> {Bounds(panel)}");
+            }
+        }
     }
 
     private static async Task CheckUi(MainWindow window, App app)
@@ -112,6 +129,15 @@ internal static partial class Program
                     vm.RoleIndex = 2;
                     await vm.RoleChange;
                     await Layout(window);
+                    var header = (FrameworkElement)window.FindName("WorkspaceHeader");
+                    await CheckStationary(window, header, (FrameworkElement)window.FindName("ReportPanel"));
+                    vm.NavigateCommand.Execute("overview");
+                    await Layout(window);
+                    var overview = (Overview)window.FindName("OverviewPage");
+                    await CheckStationary(window, (FrameworkElement)overview.FindName("OverviewMetrics"));
+                    vm.NavigateCommand.Execute("workspace");
+                    await Layout(window);
+                    await CheckStationary(window, header);
                     if (data.Length > 0) Capture();
                     foreach (int role in new[] { 1, 0 })
                     foreach (bool refresh in new[] { false, true })
@@ -121,6 +147,8 @@ internal static partial class Program
                         if (!refresh) vm.RoleIndex = role;
                         Task read = refresh ? vm.RefreshCommand.ExecuteAsync(null) : vm.RoleChange;
                         await Layout(window);
+                        if (!refresh)
+                            await CheckStationary(window, header, (FrameworkElement)window.FindName(role == 1 ? "EditorCard" : "OrderPanel"));
                         var surface = (Border)list.Template.FindName("ListSurface", list);
                         Require(refreshGlyph.RenderTransform is RotateTransform spin && spin.HasAnimatedProperties == animate &&
                             Equals(refreshGlyph.Foreground, window.FindResource("Accent")), "Loading stays inside refresh button");
@@ -158,7 +186,7 @@ internal static partial class Program
                 using var stream = File.Create(Path.Combine(output, "roles.gif"));
                 frames.Save(stream);
             }
-            Console.WriteLine("OK UI: delayed reads, themes, roles, numbering, hints and form");
+            Console.WriteLine("OK UI: stationary overview and role panels, delayed reads, themes, roles, numbering, hints and form");
         }
         finally
         {

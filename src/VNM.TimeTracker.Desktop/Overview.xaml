@@ -15,7 +15,7 @@
             </Style.Triggers>
         </Style>
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="26,20,26,10">
         <DockPanel Margin="0,0,0,18">
             <StackPanel>
@@ -23,7 +23,7 @@
                 <TextBlock Text="Трудозатраты по всем заказам за всё время" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
             </StackPanel>
         </DockPanel>
-        <UniformGrid local:Motion.Show="Rise" Rows="1" Margin="-6,0">
+        <UniformGrid x:Name="OverviewMetrics" Rows="1" Margin="-6,0">
         <Border Margin="6,0,6,14" CornerRadius="14">
             <Border.Background>
                 <LinearGradientBrush EndPoint="1,0.8" StartPoint="0,0">
