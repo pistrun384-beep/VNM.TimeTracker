@@ -152,7 +152,7 @@ internal sealed class LocalPostgres : IDisposable
         foreach (var variable in info.Environment.Keys.Where(k =>
             k.StartsWith("PG", StringComparison.OrdinalIgnoreCase) || k == "VNM_CONNECTION").ToArray())
             info.Environment.Remove(variable);
-        using var process = Process.Start(info) ?? throw new IOException(name);
+        using var process = StartTool(info, name);
         var details = info.RedirectStandardError ? process.StandardError.ReadToEndAsync() : null;
         if (!process.WaitForExit(60000))
         {
@@ -162,9 +162,27 @@ internal sealed class LocalPostgres : IDisposable
         if (process.ExitCode != 0 && !(args[^1] == "status" && process.ExitCode == 3))
         {
             if (details != null) File.WriteAllText(Path.Combine(root, "initdb.log"), details.GetAwaiter().GetResult());
-            throw new IOException(name + " failed: " + process.ExitCode);
+            throw ToolFailure(name + " failed: " + process.ExitCode);
         }
         return process.ExitCode;
+    }
+
+    private Process StartTool(ProcessStartInfo info, string name)
+    {
+        try { return Process.Start(info) ?? throw ToolFailure(name); }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            throw ToolFailure(name + " (Windows " + error.NativeErrorCode + ")", error);
+        }
+    }
+
+    private IOException ToolFailure(string reason, Exception? cause = null)
+    {
+        if (!root.All(char.IsAscii) || !bin.All(char.IsAscii))
+            reason += ". В пути остались символы вне ASCII. Проверьте журнал initdb.log или postgres.log. " +
+                "Для проверки новой установки используйте профиль Windows и папку распаковки с латинскими именами. " +
+                "В другом профиле будет отдельная база. Не удаляйте исходную папку данных.";
+        return new IOException(reason, cause);
     }
 
     public void Dispose()
