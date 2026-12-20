@@ -100,7 +100,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Test protocol validation
+        run: python tools/ci/test_acceptance.py
       - name: Compile acceptance protocol
+        if: always()
         env:
           CHECKS: ${{ toJSON(needs) }}
         run: python tools/ci/acceptance.py report

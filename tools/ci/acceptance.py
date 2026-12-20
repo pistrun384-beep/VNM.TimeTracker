@@ -28,7 +28,7 @@ def collect(job):
     if trx.is_file():
         root = ET.parse(trx).getroot()
         stats = root.find(".//{*}Counters")
-        data["counts"] = [int(stats.get(k, 0)) for k in ("passed", "total", "failed", "notExecuted")]
+        data["counts"] = [int(stats.attrib[k]) for k in ("passed", "total", "failed", "notExecuted")]
         times = root.find(".//{*}Times")
         data["seconds"] = round((datetime.fromisoformat(times.get("finish")) -
                                  datetime.fromisoformat(times.get("start"))).total_seconds(), 2)
@@ -64,7 +64,8 @@ def report():
         lines.append("")
         if "counts" in data:
             passed, total, failed, skipped = data["counts"]
-            ok &= total > 0 and passed == total
+            ok &= (all(type(v) is int for v in data["counts"]) and total > 0
+                   and passed == total and failed == skipped == 0)
             lines.append(f"Тесты {passed}/{total} · ошибок {failed} · пропущено {skipped} · {data['seconds']} с")
         else:
             ok = False
@@ -72,12 +73,12 @@ def report():
         lines.append("")
         if name == "verify":
             actual = data.get("reports", [])
-            ok &= actual == [[3, 88, False], [4, 90.5, False]]
+            ok &= actual == [[3, 88, False], [4, 90.5, False]] and all(row[2] is False for row in actual)
             for i, expected in enumerate(("Реактор · 3 строки, 88 ч", "Общая выборка · 4 строки, 90,5 ч")):
                 fact = "нет выгрузки"
                 if i < len(actual):
                     rows, hours, demo = actual[i]
-                    fact = f"{rows} строк, {hours:g} ч, " + ("демо" if demo else "БД")
+                    fact = f"{rows} строк, {hours:g} ч, " + ("БД" if demo is False else "демо" if demo is True else "неверный режим")
                 lines.append(f"- Ожидание {expected}. Получено {fact}.")
             lines.append("")
     lines += ["**" + ("Проверки пройдены" if ok else "Есть ошибки или неполные данные") + "**", "",
