@@ -13,7 +13,7 @@ VNM.TimeTracker помогает экономисту «Волгограднеф
 
 ## Запуск
 
-Войдите в GitHub, откройте [последнюю успешную сборку для Windows x64](https://github.com/pistrun384-beep/VNM.TimeTracker/actions/workflows/portable.yml?query=branch%3Adevelop+is%3Asuccess) и скачайте ZIP из раздела **Artifacts**. Распакуйте архив целиком и запустите `VNM.TimeTracker.Desktop.exe`.
+Скачайте [готовую версию для Windows x64](https://github.com/pistrun384-beep/VNM.TimeTracker/releases/latest/download/VNM.TimeTracker-win-x64.zip). Распакуйте архив целиком и запустите `VNM.TimeTracker.Desktop.exe`. Вход в GitHub и установка дополнительных компонентов не требуются.
 
 ## Сценарий
 
