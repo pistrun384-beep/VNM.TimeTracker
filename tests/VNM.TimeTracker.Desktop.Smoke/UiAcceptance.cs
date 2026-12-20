@@ -61,6 +61,17 @@ internal static partial class Program
                     Require(vm.VisibleOrders.Length == 0 && vm.OrderListHint.Contains("Сбросьте") &&
                         vm.Number == "4" && vm.EmptyHint.Contains("пока нет работ"), "Independent list and journal hints");
                     vm.ClearFiltersCommand.Execute(null);
+                    vm.Title = "Реактор";
+                    vm.Designation = "Р-01";
+                    service.PendingWrite = Task.FromException(new InvalidOperationException("conflict"));
+                    Order[] concurrent = [.. data.Select(r => r.Order), new("4", "Д-01", "Другой заказ", false)];
+                    service.OrderReads.Enqueue(concurrent);
+                    service.OrderReads.Enqueue(concurrent);
+                    await vm.CreateCommand.ExecuteAsync(null);
+                    Require(vm.Number == "4" && vm.Title == "Реактор" && vm.Designation == "Р-01" &&
+                        vm.Message.Contains("Номер уже занят") && vm.HasUnsavedInput, "Concurrent number keeps draft");
+                    vm.Title = vm.Designation = "";
+                    service.PendingWrite = null;
                 }
                 vm.Number = "ВНМ-007";
                 foreach (bool dark in new[] { true, false })

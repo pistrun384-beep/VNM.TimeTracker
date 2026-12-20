@@ -124,13 +124,6 @@
              <Style TargetType="ListBoxItem">
               <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
               <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-              <Setter Property="ToolTip">
-               <Setter.Value>
-                <MultiBinding StringFormat="{}{0} · {1}">
-                 <Binding Path="Number"/><Binding Path="Designation"/>
-                </MultiBinding>
-               </Setter.Value>
-              </Setter>
               <Setter Property="Margin" Value="0,0,0,6"/>
               <Setter Property="Cursor" Value="Hand"/>
               <Setter Property="Template">

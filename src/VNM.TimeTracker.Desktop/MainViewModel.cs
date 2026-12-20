@@ -186,7 +186,7 @@ public partial class MainViewModel : ObservableObject
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
     private bool loadFailed;
     private bool Loading => Busy || (!Ready && !loadFailed);
-    public string OrderListHint => Loading ? "Загрузка…" :
+    public string OrderListHint => !Enum.IsDefined(Role) ? Denied : Loading ? "Загрузка…" :
         !Ready ? "Заказы недоступны" :
         Items.Length > 0 ? "Нет совпадений. Сбросьте фильтры." :
         Manager ? "Создайте первый заказ" : "Заказов пока нет";
@@ -197,7 +197,7 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(OrderListHint));
     }
 
-    public string EmptyHint => Loading ? "Загрузка…" :
+    public string EmptyHint => !Enum.IsDefined(Role) ? Denied : Loading ? "Загрузка…" :
         !Ready ? "Данные недоступны. Нажмите «Обновить»." :
         !Economist && journalLoading ? "Загрузка журнала…" :
         !Economist && Selected != null && !journalReady ? "Журнал недоступен. Нажмите «Обновить»." :
@@ -311,6 +311,8 @@ public partial class MainViewModel : ObservableObject
         Summary.ResetFiltersCommand.Execute(null);
         Summary.Load([]);
         Message = "";
+        SyncLabel = "";
+        OnPropertyChanged(nameof(OrderListHint));
         OnPropertyChanged(nameof(WorkspaceLabel));
         UpdateScreen();
         if (!Enum.IsDefined(Role))

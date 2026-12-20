@@ -824,7 +824,9 @@ internal static partial class Program
         vm.RoleIndex = 2;
         var previous = vm.RoleChange;
         vm.RoleIndex = -1;
-        Require(vm.RoleChange.IsCompleted && vm.Message == Access.Denied, "Invalid role cancels the wait");
+        Require(vm.RoleChange.IsCompleted && vm.Message == Access.Denied &&
+            vm.OrderListHint == Access.Denied && vm.EmptyHint == Access.Denied && vm.SyncLabel.Length == 0,
+            "Invalid role cancels the wait");
         late.SetResult(data);
         await previous;
         Require(vm.Message == Access.Denied && !vm.Summary.CanExport && !vm.Ready && !vm.Rows.Any() && !vm.Items.Any() && !vm.Editable, "Unknown role denied");
