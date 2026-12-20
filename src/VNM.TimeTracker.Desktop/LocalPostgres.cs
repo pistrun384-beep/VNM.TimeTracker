@@ -59,6 +59,21 @@ internal sealed class LocalPostgres : IDisposable
         bin = Path.Combine(staged, "bin");
     }
 
+    internal string DataRoot => root;
+
+    internal bool ChooseProfile(Func<string, string, string, bool> confirmSeparate)
+    {
+        if (!Directory.Exists(Data)) return true;
+        var current = File.ReadAllText(Path.Combine(Data, "PG_VERSION")).Trim();
+        if (current == ServerMajor) return true;
+        if (current.Length is < 1 or > 3 || !current.All(char.IsAsciiDigit))
+            throw new InvalidOperationException("Не удалось определить версию базы. Проверьте файл data\\PG_VERSION.");
+        var separate = root + "-pg" + ServerMajor;
+        if (!confirmSeparate(current, ServerMajor, separate)) return false;
+        root = separate;
+        return true;
+    }
+
     internal void Start()
     {
         if (!File.Exists(Path.Combine(bin, "initdb.exe")))
@@ -96,8 +111,9 @@ internal sealed class LocalPostgres : IDisposable
             finally { File.Delete(pwfile); }
         }
 
-        if (File.ReadAllText(Path.Combine(Data, "PG_VERSION")).Trim() != ServerMajor)
-            throw new InvalidOperationException($"Эта сборка рассчитана на локальную базу PostgreSQL {ServerMajor}. Нужен перенос данных.");
+        var dataVersion = File.ReadAllText(Path.Combine(Data, "PG_VERSION")).Trim();
+        if (dataVersion != ServerMajor)
+            throw new InvalidOperationException($"Версия базы PostgreSQL {dataVersion}, версия сборки {ServerMajor}. Данные не изменены.");
         // Reuse a surviving server only after validating its identity and credentials.
         int port;
         if (File.Exists(Path.Combine(Data, "postmaster.pid")) && Running())

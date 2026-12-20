@@ -4,6 +4,18 @@ param([switch]$Local, [ValidateSet('17','18','19')][string]$PgMajor)
 $ErrorActionPreference = 'Stop'
 if (!$Local -and $env:GITHUB_ACTIONS -ne 'true') { throw 'Use -Local for a local Windows build.' }
 if (!$Local) { $PgMajor = '17' }
+if ($Local -and !$PgMajor) {
+    $marker = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'VNM.TimeTracker\portable\data\PG_VERSION'
+    if (Test-Path -LiteralPath $marker -PathType Leaf) {
+        $existing = [IO.File]::ReadAllText($marker).Trim()
+        if ($existing -in @('17','18','19') -and (Test-Path -LiteralPath "$env:ProgramFiles\PostgreSQL\$existing\bin\postgres.exe")) {
+            $PgMajor = $existing
+            Write-Host "Matching local data: PostgreSQL $PgMajor"
+        } else {
+            Write-Warning 'Matching PostgreSQL tools not found. The EXE will ask before opening a separate database.'
+        }
+    }
+}
 if (!$PgMajor) {
     foreach ($candidate in @(19,17,18)) {
         if (Test-Path "$env:ProgramFiles\PostgreSQL\$candidate\bin\postgres.exe") {
