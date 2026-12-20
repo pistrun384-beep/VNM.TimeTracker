@@ -13,7 +13,6 @@ flowchart TD
     W --> A
     R --> A
     A --> P[PostgresServices · EF Core и Npgsql]
-    A --> D[DemoServices · память процесса]
     P --> DB[(PostgreSQL)]
 ```
 
@@ -21,7 +20,7 @@ flowchart TD
 Переключатель роли не подтверждает личность. Общий обзор доступен всем.
 Desktop связывает WPF с командами MainViewModel. Domain содержит модели.
 Infrastructure реализует контракты Application. Переменная VNM_CONNECTION
-выбирает PostgreSQL. Запуск через setup.ps1 -Run задаёт её на время работы.
+задаёт внешний сервер. Без неё автономная сборка запускает локальный экземпляр PostgreSQL. Запуск через setup.ps1 -Run задаёт её на время работы.
 
 ## Связи данных
 

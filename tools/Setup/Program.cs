@@ -71,16 +71,39 @@ if (args[0] == "--verify")
     var employees = await ((IEmployeeService)reader).ListAsync();
     var workTypes = await ((IWorkTypeService)reader).ListAsync();
     var saved = await reader.BuildAsync(UserRole.Economist, ["1", "2", "3"]);
-    if (!orders.Any(o => o.Number == "1" && o.IsCompleted) || works.Count != 3 ||
-        saved.Count != 3 || saved[0].Rows.Count != 3 || saved[0].TotalHours != 88m ||
-        !saved[0].Rows.Any(r => r.Work.Name == "Передача КД в архив" &&
+    var byNumber = new Dictionary<string, OrderReport>();
+    foreach (var report in saved)
+        if (!byNumber.TryAdd(report.Order.Number, report))
+            throw new InvalidOperationException("Duplicate order in initial report.");
+    if (!byNumber.TryGetValue("1", out var reactorReport) ||
+        !byNumber.TryGetValue("2", out var otherReport) ||
+        !byNumber.TryGetValue("3", out var emptyReport) ||
+        !orders.Any(o => o.Number == "1" && o.IsCompleted) || works.Count != 3 ||
+        saved.Count != 3 || reactorReport.Rows.Count != 3 || reactorReport.TotalHours != 88m ||
+        !reactorReport.Rows.Any(r => r.Work.Name == "Передача КД в архив" &&
             r.WorkTypeName == "Передача в архив" && r.Work.Hours == 4m) ||
-        saved[1].TotalHours != 2.5m || saved[1].Rows.Count != 1 || saved[2].Rows.Count != 0 || saved[2].TotalHours != 0m ||
-        !(await reader.JournalAsync(UserRole.Manager, "2")).Any(w => w.Work.State == WorkState.Cancelled && w.Work.Hours == 1m) || saved[0].Rows.Any(r => string.IsNullOrWhiteSpace(r.EmployeeName)) ||
+        otherReport.TotalHours != 2.5m || otherReport.Rows.Count != 1 || emptyReport.Rows.Count != 0 || emptyReport.TotalHours != 0m ||
+        !(await reader.JournalAsync(UserRole.Manager, "2")).Any(w => w.Work.State == WorkState.Cancelled && w.Work.Hours == 1m) || reactorReport.Rows.Any(r => string.IsNullOrWhiteSpace(r.EmployeeName)) ||
         employees.Count != 3 || employees.All(e => e.Role != UserRole.Engineer) ||
         employees.Any(e => !e.IsActive) || workTypes.Count != 2 ||
         workTypes.Any(t => t.Id <= 0 || string.IsNullOrWhiteSpace(t.Name)))
         throw new InvalidOperationException("Persistence or directory check failed.");
+    var expected = saved.ToDictionary(o => o.Order.Number, o => (o.Rows.Count, o.TotalHours));
+    bool MatchesBaseline(IEnumerable<OrderReport> reports)
+    {
+        var seen = new HashSet<string>();
+        foreach (var item in reports)
+        {
+            if (!seen.Add(item.Order.Number) || !expected.TryGetValue(item.Order.Number, out var baseline) ||
+                baseline != (item.Rows.Count, item.TotalHours)) return false;
+        }
+        return seen.Count == expected.Count;
+    }
+    if (!expected.ContainsKey("3") || MatchesBaseline(saved.Where(o => o.Order.Number != "3")) ||
+        MatchesBaseline([reactorReport, otherReport, otherReport]) || !MatchesBaseline(saved.Reverse()))
+        throw new InvalidOperationException("Empty order or duplicate check failed.");
+    Console.WriteLine("OK: missing empty order and duplicate rejected, reordered report accepted.");
+
     // The verified read above warms up EF. Measure real PostgreSQL reads separately from WPF.
     var times = new double[7];
     for (int i = 0; i < times.Length; i++)
@@ -88,7 +111,7 @@ if (args[0] == "--verify")
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         var sample = await reader.BuildAsync(UserRole.Economist, ["1", "2", "3"]);
         times[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        if (sample.Sum(o => o.TotalHours) != 90.5m || sample.Sum(o => o.Rows.Count) != 4)
+        if (!MatchesBaseline(sample))
             throw new InvalidOperationException("Unexpected report during measurement.");
     }
     Array.Sort(times);

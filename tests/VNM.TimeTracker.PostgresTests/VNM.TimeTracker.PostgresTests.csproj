@@ -4,6 +4,7 @@
 <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
 </PropertyGroup>
 <ItemGroup>
+<None Include="../../tools/quality.sql" Link="quality.sql" CopyToOutputDirectory="PreserveNewest" />
 <ProjectReference Include="../../src/VNM.TimeTracker.Infrastructure/VNM.TimeTracker.Infrastructure.csproj" />
 <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
 <PackageReference Include="xunit" Version="2.9.3" />

@@ -176,18 +176,56 @@ public partial class ReportSelection : ObservableObject
         else RefreshTotals();
     }
 
+    // A calculation belongs to exactly one unfiltered report snapshot.
+    private OrderChoice? comparisonOrder;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ComparisonText))]
+    private string estimate = "";
+    public bool CanCompare => comparisonOrder != null;
+
+    public string ComparisonText
+    {
+        get
+        {
+            if (HasFilters) return "Сбросьте фильтры для сравнения всего заказа.";
+            if (comparisonOrder == null) return "Выберите один заказ для сравнения.";
+            var order = comparisonOrder.Order;
+            var caption = order.IsCompleted ? "Итог" : "Промежуточный итог";
+            var prefix = $"{caption} по №{order.Number} · {TotalHours:0.##} ч";
+            if (string.IsNullOrWhiteSpace(Estimate)) return prefix;
+            var raw = Estimate.Trim().Replace(',', '.');
+            if (raw.EndsWith('.') || raw.Contains('\0') || raw.Length > 16 ||
+                (raw.Contains('.') && raw.Length - raw.IndexOf('.') > 3) ||
+                !decimal.TryParse(raw, System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture, out var hours) || hours <= 0)
+                return "Введите оценку больше нуля с точностью до сотых часа.";
+            var delta = TotalHours - hours;
+            var percent = decimal.Round(delta / hours * 100m, 2, MidpointRounding.AwayFromZero);
+            return $"{prefix} · отклонение {delta:+0.##;-0.##;0} ч ({percent:+0.##;-0.##;0} %)";
+        }
+    }
+
     private void RefreshTotals()
     {
+        OrderChoice? included = null;
         int selected = 0, count = 0;
         decimal total = 0;
         foreach (var choice in Choices)
         {
             if (!choice.IsIncluded) continue;
+            included = choice;
             selected++;
             count += choice.Completed.Count;
             total += choice.Hours;
         }
         (SelectedCount, RowCount, TotalHours) = (selected, count, total);
+        var next = selected == 1 && !HasFilters ? included : null;
+        if (comparisonOrder != next)
+        {
+            comparisonOrder = next;
+            Estimate = "";
+            OnPropertyChanged(nameof(CanCompare));
+        }
+        OnPropertyChanged(nameof(ComparisonText));
         OnPropertyChanged(nameof(CanExport));
         OnPropertyChanged(nameof(RowCount));
         OnPropertyChanged(nameof(SelectedCount));

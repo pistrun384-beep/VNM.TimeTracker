@@ -149,9 +149,15 @@ public partial class BusinessTests
         await service.CreateAsync(UserRole.Manager, OrderData);
         await service.AddAsync(UserRole.Engineer, Row);
         await using var db = ProductionContext.FromEnvironment();
+        await db.Database.OpenConnectionAsync();
+        var server = (NpgsqlConnection)db.Database.GetDbConnection();
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
             db.Set<Order>().Where(o => o.Number == number).ExecuteDeleteAsync());
-        Assert.Equal(PostgresErrorCodes.RestrictViolation, error.SqlState);
+        // The portable server (17) reports 23503 for the same RESTRICT that CI (19) reports as 23001.
+        Assert.Equal("Work_OrderNumber_fkey", error.ConstraintName);
+        Assert.Equal(server.PostgreSqlVersion.Major == 17
+            ? PostgresErrorCodes.ForeignKeyViolation
+            : PostgresErrorCodes.RestrictViolation, error.SqlState);
         Assert.Single(await service.JournalAsync(UserRole.Manager, number));
     }
 

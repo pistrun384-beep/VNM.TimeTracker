@@ -14,11 +14,42 @@ using VNM.TimeTracker.Domain;
 
 internal static partial class Program
 {
+    private static void CheckPortableProfileChoice()
+    {
+        var temp = Directory.CreateTempSubdirectory("vnm-choice-");
+        try
+        {
+            var primary = Path.Combine(temp.FullName, "portable");
+            var separate = primary + "-pg19";
+            static bool Unexpected(string current, string major, string folder) =>
+                throw new InvalidOperationException("Unexpected profile prompt");
+            Require(LocalPostgres.SelectProfile(primary, "19", Unexpected) == primary, "Clean profile");
+            Directory.CreateDirectory(Path.Combine(primary, "data"));
+            File.WriteAllText(Path.Combine(primary, "data", "PG_VERSION"), "17");
+            Require(LocalPostgres.SelectProfile(primary, "19", (_, _, _) => false) == null &&
+                !Directory.Exists(separate), "Declining must not create data");
+            Require(LocalPostgres.SelectProfile(primary, "19", (_, _, _) => true) == separate, "First opt-in");
+            Directory.CreateDirectory(Path.Combine(separate, "data"));
+            File.WriteAllText(Path.Combine(separate, "data", "PG_VERSION"), "19\r\n");
+            File.WriteAllBytes(Path.Combine(separate, "credentials.bin"), new byte[] { 1 });
+            Require(LocalPostgres.SelectProfile(primary, "19", Unexpected) == separate &&
+                LocalPostgres.SelectProfile(primary, "17", Unexpected) == primary, "Reopen without prompting");
+            Console.WriteLine("OK: portable profile choice and restart");
+        }
+        finally { temp.Delete(true); }
+    }
+
     [STAThread]
     public static int Main()
     {
+        CheckPortableProfileChoice();
         // Never open the operator's database during this check.
         Environment.SetEnvironmentVariable("VNM_CONNECTION", null);
+        App.MainWindowFactory = () =>
+        {
+            var service = new DemoServices();
+            return new MainViewModel(service, service, service, service, service, service);
+        };
         var app = new App();
         app.DispatcherUnhandledException += (_, e) =>
         {
@@ -50,12 +81,14 @@ internal static partial class Program
                 vm.NavigateCommand.Execute("workspace");
                 await Layout(window);
                 Require(Text(window).Contains("Новый заказ"), "Manager page");
+                await CheckUi(window, app);
                 await CheckDuplicateNotice(window, vm);
                 vm.Number = "T-2";
                 vm.Designation = "КД";
                 vm.Title = "Второй заказ";
                 await vm.CreateCommand.ExecuteAsync(null);
-                Require(vm.Selected?.Number == "T-2", "New order selection");
+                Require(vm.Selected is { Number: "T-2", Name: "Второй заказ", Designation: "КД" } &&
+                    vm.Number != "T-2" && vm.Number.Length > 0 && !vm.HasUnsavedInput, "New order selection and next number");
                 vm.RoleIndex = 1;
                 await vm.RoleChange;
                 await Layout(window);
@@ -174,6 +207,31 @@ internal static partial class Program
                 await Layout(window);
                 Require(vm.Summary.TotalHours == 88m && vm.Summary.SelectedCount == 1, "Order drilldown");
                 Require(vm.Dashboard.CompletedCount == 4 && vm.Dashboard.Hours == "90,5 ч", "Independent overview");
+                var panel = (Expander)window.FindName("CompareHours");
+                panel.IsExpanded = true;
+                await Layout(window);
+                var estimate = (TextBox)window.FindName("EstimateHours");
+                var result = (TextBlock)window.FindName("ComparisonResult");
+                estimate.Text = "100";
+                await Layout(window);
+                Require(estimate.IsEnabled && result.Text.Contains("-12 ч (-12 %)"), "Estimate 100, actual 88");
+                foreach (var invalid in new[] { "0", "-1", "1,", "1.012", "abc" })
+                {
+                    vm.Summary.Estimate = invalid;
+                    Require(vm.Summary.ComparisonText.Contains("Введите"), "Invalid estimate");
+                }
+                vm.Summary.Estimate = "80,00";
+                Require(vm.Summary.ComparisonText.Contains("+8 ч (+10 %)"), "Over estimate");
+                vm.Summary.Estimate = "88.00";
+                Require(vm.Summary.ComparisonText.Contains("0 ч (0 %)"), "Exact estimate");
+                vm.Summary.Query = "КД";
+                Require(!vm.Summary.CanCompare && vm.Summary.Estimate == "", "Filtered totals cannot replace actuals");
+                vm.Summary.ResetFiltersCommand.Execute(null);
+                vm.Summary.Estimate = "100";
+                vm.Summary.SelectAllCommand.Execute(null);
+                Require(!vm.Summary.CanCompare && vm.Summary.Estimate == "" && vm.Summary.TotalHours == 90.5m,
+                    "No cross-order estimate, unchanged totals");
+                panel.IsExpanded = false;
                 vm.RoleIndex = 0;
                 await vm.RoleChange;
                 vm.Number = "T-EDITOR";
@@ -223,6 +281,14 @@ internal static partial class Program
         var left = Position(list);
         var right = Position(journal);
         bool Stable() => Position(list) == left && Position(journal) == right;
+        var elapsed = new System.Diagnostics.Stopwatch();
+        void CheckWarning(string step, bool correctText)
+        {
+            string details = $"{step} after {elapsed.ElapsedMilliseconds} ms";
+            Require(correctText, $"{details}: message changed (empty={vm.Message.Length == 0}, busy={vm.Busy})");
+            Require(notice.IsVisible, $"{details}: notice hidden, window visible={window.IsVisible}");
+            Require(Stable(), $"{details}: list {left} -> {Position(list)}, journal {right} -> {Position(journal)}");
+        }
         vm.Number = "1";
         vm.Title = "Проверка";
         vm.Designation = "КД";
@@ -246,16 +312,16 @@ internal static partial class Program
         Require(ring.StrokeDashOffset > ring.StrokeDashArray[0] / 4 && ring.StrokeDashOffset < ring.StrokeDashArray[0] && ring.IsVisible, "Notice ring drains");
         await vm.CreateCommand.ExecuteAsync(null);
         Require(ring.StrokeDashOffset < ring.StrokeDashArray[0] / 4, "Repeated notice refills the ring");
+        elapsed.Restart();
         await Task.Delay(4800);
         await Layout(window);
-        Require(notice.IsVisible && vm.Message == "Этот номер уже занят." && Stable(),
-            "Identical warning restarts the timer");
+        CheckWarning("Identical warning restarts the timer", vm.Message == "Этот номер уже занят.");
         vm.Title = "";
         await vm.CreateCommand.ExecuteAsync(null);
+        elapsed.Restart();
         await Task.Delay(4800);
         await Layout(window);
-        Require(notice.IsVisible && vm.Message.Contains("Заполните") && Stable(),
-            "Older timer cannot hide a new warning");
+        CheckWarning("Older timer cannot hide a new warning", vm.Message.Contains("Заполните"));
         await Task.Delay(3400);
         await Layout(window);
         Require(!notice.IsVisible && vm.Message == "" && Stable() && vm.Number == "1",
@@ -624,9 +690,10 @@ internal static partial class Program
         ];
 
         public Queue<Order[]> OrderReads { get; } = new();
-        public Task<IReadOnlyList<Order>> ListAsync(UserRole role) => FailRead
+        public Task<IReadOnlyList<Order>>? PendingOrders { get; set; }
+        public Task<IReadOnlyList<Order>> ListAsync(UserRole role) => PendingOrders ?? (FailRead
             ? throw new IOException("private detail")
-            : Task.FromResult<IReadOnlyList<Order>>(OrderReads.TryDequeue(out var list) ? list : data.Select(r => r.Order).ToArray());
+            : Task.FromResult<IReadOnlyList<Order>>(OrderReads.TryDequeue(out var list) ? list : data.Select(r => r.Order).ToArray()));
         public Task<IReadOnlyList<OrderReport>> BuildAsync(UserRole role, IReadOnlyCollection<string> numbers)
         {
             ReportReads++;
@@ -708,7 +775,7 @@ internal static partial class Program
         Require(vm.Busy && service.Writes == 1, "Pending engineer write");
         vm.RoleIndex = 0;
         await vm.RoleChange;
-        Require(vm.Number == "" && vm.Title == "" && vm.Designation == "", "No saved manager draft");
+        Require(vm.Number.Length > 0 && vm.Number != "T-3" && vm.Title == "" && vm.Designation == "", "No saved manager draft");
         vm.RoleIndex = 1;
         await vm.RoleChange;
         vm.TaskName = "Следующая работа";
@@ -821,7 +888,9 @@ internal static partial class Program
         vm.RoleIndex = 2;
         var previous = vm.RoleChange;
         vm.RoleIndex = -1;
-        Require(vm.RoleChange.IsCompleted && vm.Message == Access.Denied, "Invalid role cancels the wait");
+        Require(vm.RoleChange.IsCompleted && vm.Message == Access.Denied &&
+            vm.OrderListHint == Access.Denied && vm.EmptyHint == Access.Denied && vm.SyncLabel.Length == 0,
+            "Invalid role cancels the wait");
         late.SetResult(data);
         await previous;
         Require(vm.Message == Access.Denied && !vm.Summary.CanExport && !vm.Ready && !vm.Rows.Any() && !vm.Items.Any() && !vm.Editable, "Unknown role denied");
@@ -851,6 +920,19 @@ internal static partial class Program
             s.TotalHours == 88m && vm.Rows.Count() == 3, "Restore selected order");
         ReportWorkbook.Save(UserRole.Economist, path, s.Snapshot(), s.FilterLabel, true);
         CheckWorkbook(path, 1, 3, 88m, true, s.FilterLabel, "1");
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is { } temp)
+        {
+            var samples = Directory.CreateDirectory(Path.Combine(temp, "workbooks"));
+            File.Copy(path, Path.Combine(samples.FullName, "reactor-88.xlsx"), true);
+            var order = Report.ExampleOrder with { Number = "0007", Name = "Реактор с длинным названием для проверки переноса текста в отчёте" };
+            var work = Report.Example()[0] with { OrderNumber = order.Number, Hours = 2.75m };
+            var row = new ReportRow(work, "Примеров Александр Константинович", "КБ", "Проверка");
+            string sample = Path.Combine(samples.FullName, "extended.xlsx");
+            const string note = "10.12.2026 — 10.12.2026 · Завершённые работы\nПример с дробными часами и длинным названием заказа";
+            var snapshot = s.Snapshot().Append(new OrderReport(order, [row], 2.75m)).ToArray();
+            ReportWorkbook.Save(UserRole.Economist, sample, snapshot, note, true);
+            CheckWorkbook(sample, 2, 4, 90.75m, true, note);
+        }
         s.ClearSelectionCommand.Execute(null);
         service.FailReport = true;
         await Refresh();
@@ -1412,6 +1494,8 @@ internal static partial class Program
         }
         Require(Read("xl/workbook.xml").Descendants(ns + "sheet").Select(s => (string?)s.Attribute("name"))
             .SequenceEqual(new[] { "Заказы", "Работы" }), "Sheet names");
+        var styles = Read("xl/styles.xml").Descendants(ns + "cellXfs").Single().Elements().ToArray();
+        XElement Style(XElement cell) => styles[(int)cell.Attribute("s")!];
         foreach (var (index, count, column) in new[] { (1, orders, "F"), (2, works, "I") })
         {
             var sheet = Read($"xl/worksheets/sheet{index}.xml");
@@ -1422,6 +1506,15 @@ internal static partial class Program
                 Require(rows.Skip(3).Take(count).All(r => r.Elements(ns + "c").First().Value == onlyOrder),
                     "Only selected order on each sheet");
             Require(rows.Length == count + 4 && !sheet.Descendants(ns + "f").Any(), "Workbook rows");
+            Require((int?)sheet.Descendants(ns + "pane").Single().Attribute("ySplit") == 3 &&
+                (string?)sheet.Descendants(ns + "autoFilter").Single().Attribute("ref") == $"A3:{column}{count + 3}" &&
+                (int?)sheet.Descendants(ns + "pageSetup").Single().Attribute("fitToWidth") == 1, "Freeze, filter, print");
+            Require(rows.Skip(3).Take(count).All(r => (string?)r.Elements().First().Attribute("t") == "inlineStr") &&
+                rows.Skip(3).All(r => (int?)Style(r.Elements().Last()).Attribute("numFmtId") == 2) &&
+                rows[^1].Elements().All(c => (int?)Style(c).Attribute("borderId") == 2), "Text, decimal hours and total border");
+            if (count > 1)
+                Require(Style(rows[3].Elements().First()).Attribute("fillId")!.Value !=
+                    Style(rows[4].Elements().First()).Attribute("fillId")!.Value, "Alternating rows");
             var cells = rows.Skip(3).SelectMany(r => r.Elements(ns + "c"))
                 .Where(c => ((string)c.Attribute("r")!).StartsWith(column, StringComparison.Ordinal))
                 .Select(c => (decimal)c.Element(ns + "v")!).ToArray();
