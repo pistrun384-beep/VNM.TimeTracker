@@ -63,15 +63,35 @@ internal sealed class LocalPostgres : IDisposable
 
     internal bool ChooseProfile(Func<string, string, string, bool> confirmSeparate)
     {
-        if (!Directory.Exists(Data)) return true;
-        var current = File.ReadAllText(Path.Combine(Data, "PG_VERSION")).Trim();
-        if (current == ServerMajor) return true;
-        if (current.Length is < 1 or > 3 || !current.All(char.IsAsciiDigit))
-            throw new InvalidOperationException("Не удалось определить версию базы. Проверьте файл data\\PG_VERSION.");
-        var separate = root + "-pg" + ServerMajor;
-        if (!confirmSeparate(current, ServerMajor, separate)) return false;
-        root = separate;
+        var selected = SelectProfile(root, ServerMajor, confirmSeparate);
+        if (selected == null) return false;
+        root = selected;
         return true;
+    }
+
+    internal static string? SelectProfile(string primary, string major, Func<string, string, string, bool> confirm)
+    {
+        static string ReadMajor(string folder)
+        {
+            var value = File.ReadAllText(Path.Combine(folder, "data", "PG_VERSION")).Trim();
+            if (value.Length is < 1 or > 3 || !value.All(char.IsAsciiDigit))
+                throw new InvalidOperationException($"Не удалось определить версию базы в {folder}.");
+            return value;
+        }
+
+        var current = Directory.Exists(Path.Combine(primary, "data")) ? ReadMajor(primary) : null;
+        if (current == major) return primary;
+
+        // An existing version-specific cluster records the user's earlier choice.
+        var separate = primary + "-pg" + major;
+        if (Directory.Exists(Path.Combine(separate, "data")))
+        {
+            if (ReadMajor(separate) != major || !File.Exists(Path.Combine(separate, "credentials.bin")))
+                throw new InvalidOperationException($"Проверьте версию базы и наличие ключа в {separate}. Данные не изменены.");
+            return separate;
+        }
+        if (current == null) return primary;
+        return confirm(current, major, separate) ? separate : null;
     }
 
     internal void Start()

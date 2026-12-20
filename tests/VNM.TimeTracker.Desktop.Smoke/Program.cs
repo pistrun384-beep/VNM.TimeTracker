@@ -14,9 +14,35 @@ using VNM.TimeTracker.Domain;
 
 internal static partial class Program
 {
+    private static void CheckPortableProfileChoice()
+    {
+        var temp = Directory.CreateTempSubdirectory("vnm-choice-");
+        try
+        {
+            var primary = Path.Combine(temp.FullName, "portable");
+            var separate = primary + "-pg19";
+            static bool Unexpected(string current, string major, string folder) =>
+                throw new InvalidOperationException("Unexpected profile prompt");
+            Require(LocalPostgres.SelectProfile(primary, "19", Unexpected) == primary, "Clean profile");
+            Directory.CreateDirectory(Path.Combine(primary, "data"));
+            File.WriteAllText(Path.Combine(primary, "data", "PG_VERSION"), "17");
+            Require(LocalPostgres.SelectProfile(primary, "19", (_, _, _) => false) == null &&
+                !Directory.Exists(separate), "Declining must not create data");
+            Require(LocalPostgres.SelectProfile(primary, "19", (_, _, _) => true) == separate, "First opt-in");
+            Directory.CreateDirectory(Path.Combine(separate, "data"));
+            File.WriteAllText(Path.Combine(separate, "data", "PG_VERSION"), "19\r\n");
+            File.WriteAllBytes(Path.Combine(separate, "credentials.bin"), new byte[] { 1 });
+            Require(LocalPostgres.SelectProfile(primary, "19", Unexpected) == separate &&
+                LocalPostgres.SelectProfile(primary, "17", Unexpected) == primary, "Reopen without prompting");
+            Console.WriteLine("OK: portable profile choice and restart");
+        }
+        finally { temp.Delete(true); }
+    }
+
     [STAThread]
     public static int Main()
     {
+        CheckPortableProfileChoice();
         // Never open the operator's database during this check.
         Environment.SetEnvironmentVariable("VNM_CONNECTION", null);
         App.MainWindowFactory = () =>
