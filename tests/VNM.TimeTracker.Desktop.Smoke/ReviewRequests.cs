@@ -149,7 +149,7 @@ internal static partial class Program
                         var brush = new VisualBrush(journal)
                         {
                             ViewboxUnits = BrushMappingMode.Absolute,
-                            Viewbox = bounds
+                            Viewbox = new Rect((Point)VisualTreeHelper.GetOffset(journal), journal.RenderSize)
                         };
                         using (var context = visual.RenderOpen())
                             context.DrawRectangle(brush, null, bounds);
