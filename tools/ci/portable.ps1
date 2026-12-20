@@ -29,13 +29,25 @@ if ($Local) {
 } else { $out = Join-Path $env:RUNNER_TEMP 'vnm-portable' }
 New-Item -ItemType Directory -Path $out | Out-Null
 dotnet publish src/VNM.TimeTracker.Desktop -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false `
     -o $out "-p:VnmPgMajor=$PgMajor" "-p:Version=$version" "-p:InformationalVersion=$info" `
     -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false
 if ($LASTEXITCODE) { throw 'Publish failed' }
 
 $exe = Join-Path $out 'VNM.TimeTracker.Desktop.exe'
-foreach ($file in @($exe, "$out/coreclr.dll", "$out/PresentationFramework.dll")) {
-    if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
+if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe" }
+
+function Assert-VnmPackageLayout([string]$Folder) {
+    $rootFiles = @('VNM.TimeTracker.Desktop.exe','START.txt','VERSION.txt')
+    $required = $rootFiles + @('postgres/bin/postgres.exe','postgres/bin/initdb.exe','postgres/bin/pg_ctl.exe')
+    foreach ($item in $required) {
+        if (!(Test-Path -LiteralPath (Join-Path $Folder $item) -PathType Leaf)) { throw "Incomplete package: $item" }
+    }
+    foreach ($entry in Get-ChildItem -LiteralPath $Folder -Force) {
+        if ($entry.PSIsContainer -and $entry.Name -eq 'postgres') { continue }
+        if (!$entry.PSIsContainer -and $entry.Name -in $rootFiles) { continue }
+        throw "Unexpected file or directory in package root: $($entry.Name)"
+    }
 }
 if ((Get-Item $exe).VersionInfo.ProductVersion -ne $info) { throw 'Incorrect EXE product version' }
 # Check the actual Windows apphost, not only the managed resource.
@@ -77,6 +89,7 @@ $pgVersion = & "$runtime/bin/postgres.exe" --version
 if ($LASTEXITCODE -or $pgVersion -notmatch "PostgreSQL.* $PgMajor\.") { throw "Expected PostgreSQL $PgMajor" }
 Add-Content "$out/VERSION.txt" $pgVersion -Encoding utf8
 Write-Host $pgVersion
+Assert-VnmPackageLayout $out
 
 if ($Local) {
     # Never start the desktop here. The operator's local cluster must stay untouched.
@@ -89,9 +102,7 @@ if ($Local) {
     [IO.Compression.ZipFile]::CreateFromDirectory($out, $zip)
     $expanded = Join-Path $stage 'unpacked'
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $expanded)
-    foreach ($item in 'VNM.TimeTracker.Desktop.exe','coreclr.dll','PresentationFramework.dll','START.txt','VERSION.txt') {
-        if (!(Test-Path -LiteralPath "$expanded\$item" -PathType Leaf)) { throw "Incomplete ZIP: $item" }
-    }
+    Assert-VnmPackageLayout $expanded
     & "$PSScriptRoot\..\check-local-db.ps1" -Bin "$expanded\postgres\bin"
     $dest = Join-Path (Get-Location).Path 'artifacts'
     New-Item -ItemType Directory -Path $dest -Force | Out-Null

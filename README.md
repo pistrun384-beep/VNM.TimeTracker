@@ -10,6 +10,8 @@
 
 **Готовая сборка для Windows x64.** Откройте [Portable Windows](https://github.com/pistrun384-beep/VNM.TimeTracker/actions/workflows/portable.yml), выберите успешный запуск нужной ветки и скачайте ZIP в разделе Artifacts. Для скачивания войдите в GitHub с доступом к репозиторию. Архив доступен 14 дней. Распакуйте целиком и запустите `VNM.TimeTracker.Desktop.exe`. В ZIP входят .NET и PostgreSQL 17. В первый раз приложение создаёт локальную базу со справочниками и без заказов. Устанавливать сервер и SDK отдельно не требуется. Если задана `VNM_CONNECTION`, приложение использует указанную базу. Версия и точный коммит указаны в `VERSION.txt` и свойствах EXE. Для PR это коммит пробного слияния GitHub.
 
+В корне распакованного архива остаются `VNM.TimeTracker.Desktop.exe`, `START.txt`, `VERSION.txt` и папка `postgres`. Библиотеки .NET включены в EXE. Распаковывайте каждую сборку в новую папку, чтобы в ней не остались DLL от предыдущего выпуска.
+
 ### Сборка ZIP без GitHub Actions
 
 На Windows x64 с Git, .NET 10 SDK и стандартной установкой PostgreSQL выполните из корня проекта в PowerShell
