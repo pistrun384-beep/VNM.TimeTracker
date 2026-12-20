@@ -25,6 +25,13 @@ jobs:
           path: ${{ runner.temp }}/report-dates.gif
           if-no-files-found: error
           retention-days: 14
+      - name: Save synthetic Excel examples
+        uses: actions/upload-artifact@v6
+        with:
+          name: workbooks
+          path: ${{ runner.temp }}/workbooks/
+          if-no-files-found: error
+          retention-days: 14
       - name: WPF with isolated PostgreSQL, restart and unavailable port
         timeout-minutes: 5
         run: ./tools/ci/windows-db.ps1

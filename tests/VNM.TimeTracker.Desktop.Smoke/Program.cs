@@ -851,6 +851,19 @@ internal static partial class Program
             s.TotalHours == 88m && vm.Rows.Count() == 3, "Restore selected order");
         ReportWorkbook.Save(UserRole.Economist, path, s.Snapshot(), s.FilterLabel, true);
         CheckWorkbook(path, 1, 3, 88m, true, s.FilterLabel, "1");
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is { } temp)
+        {
+            var samples = Directory.CreateDirectory(Path.Combine(temp, "workbooks"));
+            File.Copy(path, Path.Combine(samples.FullName, "reactor-88.xlsx"), true);
+            var order = Report.ExampleOrder with { Number = "0007", Name = "Реактор с длинным названием для проверки переноса текста в отчёте" };
+            var work = Report.Example()[0] with { OrderNumber = order.Number, Hours = 2.75m };
+            var row = new ReportRow(work, "Примеров Александр Константинович", "КБ", "Проверка");
+            string sample = Path.Combine(samples.FullName, "extended.xlsx");
+            const string note = "10.12.2026 — 10.12.2026 · Завершённые работы\nПример с дробными часами и длинным названием заказа";
+            var snapshot = s.Snapshot().Append(new OrderReport(order, [row], 2.75m)).ToArray();
+            ReportWorkbook.Save(UserRole.Economist, sample, snapshot, note, true);
+            CheckWorkbook(sample, 2, 4, 90.75m, true, note);
+        }
         s.ClearSelectionCommand.Execute(null);
         service.FailReport = true;
         await Refresh();
@@ -1412,6 +1425,8 @@ internal static partial class Program
         }
         Require(Read("xl/workbook.xml").Descendants(ns + "sheet").Select(s => (string?)s.Attribute("name"))
             .SequenceEqual(new[] { "Заказы", "Работы" }), "Sheet names");
+        var styles = Read("xl/styles.xml").Descendants(ns + "cellXfs").Single().Elements().ToArray();
+        XElement Style(XElement cell) => styles[(int)cell.Attribute("s")!];
         foreach (var (index, count, column) in new[] { (1, orders, "F"), (2, works, "I") })
         {
             var sheet = Read($"xl/worksheets/sheet{index}.xml");
@@ -1422,6 +1437,15 @@ internal static partial class Program
                 Require(rows.Skip(3).Take(count).All(r => r.Elements(ns + "c").First().Value == onlyOrder),
                     "Only selected order on each sheet");
             Require(rows.Length == count + 4 && !sheet.Descendants(ns + "f").Any(), "Workbook rows");
+            Require((int?)sheet.Descendants(ns + "pane").Single().Attribute("ySplit") == 3 &&
+                (string?)sheet.Descendants(ns + "autoFilter").Single().Attribute("ref") == $"A3:{column}{count + 3}" &&
+                (int?)sheet.Descendants(ns + "pageSetup").Single().Attribute("fitToWidth") == 1, "Freeze, filter, print");
+            Require(rows.Skip(3).Take(count).All(r => (string?)r.Elements().First().Attribute("t") == "inlineStr") &&
+                rows.Skip(3).All(r => (int?)Style(r.Elements().Last()).Attribute("numFmtId") == 2) &&
+                rows[^1].Elements().All(c => (int?)Style(c).Attribute("borderId") == 2), "Text, decimal hours and total border");
+            if (count > 1)
+                Require(Style(rows[3].Elements().First()).Attribute("fillId")!.Value !=
+                    Style(rows[4].Elements().First()).Attribute("fillId")!.Value, "Alternating rows");
             var cells = rows.Skip(3).SelectMany(r => r.Elements(ns + "c"))
                 .Where(c => ((string)c.Attribute("r")!).StartsWith(column, StringComparison.Ordinal))
                 .Select(c => (decimal)c.Element(ns + "v")!).ToArray();
