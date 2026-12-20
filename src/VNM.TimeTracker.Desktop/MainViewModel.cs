@@ -109,7 +109,7 @@ public partial class MainViewModel : ObservableObject
     }
     [ObservableProperty] private bool ready;
     [ObservableProperty] private bool confirming;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Available))] private bool busy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Available)), NotifyPropertyChangedFor(nameof(EmptyHint))] private bool busy;
     public bool Available => !Busy;
     [ObservableProperty] private string syncLabel = "Загрузка данных…";
 
@@ -161,6 +161,7 @@ public partial class MainViewModel : ObservableObject
         if (HighlightedOrder == null) Confirming = false;
         OnPropertyChanged(nameof(CanConfirmClose));
         OnPropertyChanged(nameof(OrderCount));
+        OnPropertyChanged(nameof(EmptyHint));
         OnPropertyChanged(nameof(HighlightedOrder));
     }
 
@@ -183,7 +184,9 @@ public partial class MainViewModel : ObservableObject
     public bool Economist => Access.Allows(Role, Operation.Report);
     public bool ShowSingleOrder => Manager || Engineer;
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
-    public string EmptyHint => !Ready ? "Данные недоступны. Нажмите «Обновить»." :
+    public string EmptyHint => Busy ? "Загрузка данных…" : !Ready ? "Данные недоступны. Нажмите «Обновить»." :
+        Items.Length == 0 ? "Заказов пока нет." :
+        VisibleOrders.Length == 0 && !Economist ? "По заданным условиям заказы не найдены." :
         !Economist && journalLoading ? "Загрузка журнала…" :
         !Economist && Selected != null && !journalReady ? "Журнал недоступен. Нажмите «Обновить»." :
         Economist ? Summary switch
