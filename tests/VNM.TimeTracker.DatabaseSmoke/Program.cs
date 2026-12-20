@@ -205,7 +205,7 @@ internal static class Program
             vm.TaskName = "Контроль отдела";
             vm.Hours = "1";
             await vm.AddCommand.ExecuteAsync(null);
-            Check(vm.ShowDepartments && vm.Message.Contains("подразделение") &&
+            Check(vm.CanEnterDepartment && vm.Message.Contains("подразделение") &&
                 !await db.Set<Work>().AnyAsync(w => w.OrderNumber == "QA-33") &&
                 !await db.Set<Employee>().AnyAsync(e => e.FullName == "Пробный Инженер"), "no premature write");
             vm.Department = "Отдел испытаний";

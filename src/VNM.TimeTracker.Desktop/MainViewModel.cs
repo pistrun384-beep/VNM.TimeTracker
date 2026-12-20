@@ -60,12 +60,12 @@ public partial class MainViewModel : ObservableObject
     public UserRole Role => (UserRole)RoleIndex;
     [ObservableProperty] private Employee[] engineers = [];
     [ObservableProperty] private WorkType[] types = [];
-    private const string DepartmentHint = "Для нового исполнителя выберите подразделение.";
+    private const string DepartmentHint = "Для нового исполнителя введите или выберите подразделение.";
     public string DirectoryHint => People != null || match == NameMatch.ChooseId ? "Выберите исполнителя по подразделению и ID."
         : ShowEmployeeConfirmation ? "Такое ФИО есть в другом отделе. Выберите исполнителя из списка или подтвердите создание тёзки."
         : Kinds != null ? "Выберите тип работы по ID."
         : NeedsDepartment ? DepartmentHint
-        : string.IsNullOrWhiteSpace(EmployeeText) ? "Можно выбрать исполнителя и тип из списков справа."
+        : string.IsNullOrWhiteSpace(EmployeeText) ? "Введите данные или выберите исполнителя, подразделение и тип работы из списков."
         : "Введите данные или выберите их из списков. У каждого заказа свой черновик.";
 
     private bool Assigned => People == null && Kinds == null && !NeedsDepartment && !NeedsEmployeeChoice &&
@@ -79,7 +79,8 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(DirectoryHint));
         OnPropertyChanged(nameof(EmployeePick));
         OnPropertyChanged(nameof(TypePick));
-        OnPropertyChanged(nameof(ShowDepartments));
+        OnPropertyChanged(nameof(CanEnterDepartment));
+        OnPropertyChanged(nameof(DepartmentText));
     }
 
     public string[] Roles { get; } = ["Руководитель", "Инженер", "Экономист"];
@@ -799,7 +800,7 @@ public partial class MainViewModel : ObservableObject
             order.Number, Executor?.Id ?? 0, state,
             DateOnly.FromDateTime(start), NeedsEnd ? DateOnly.FromDateTime(Finished!.Value) : null);
         var request = new WorkInput(work, Executor == null ? EmployeeText.Trim() : null,
-            SelectedType == null ? TypeText.Trim() : null, Executor == null ? Department : null);
+            SelectedType == null ? TypeText.Trim() : null, Executor == null ? EnteredDepartment : null);
         var submitted = CurrentDraft();
         await RunAsync(order.Number, async () =>
         {

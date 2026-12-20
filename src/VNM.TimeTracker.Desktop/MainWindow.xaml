@@ -497,7 +497,6 @@
                <TextBlock Foreground="{DynamicResource Muted}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis"
                           x:Name="EmployeeIdentity" ToolTip="{Binding Executor.DepartmentName}">
                 <Run Text="{Binding Executor.Id, Mode=OneWay, StringFormat='ID {0}', TargetNullValue=''}"/>
-                <Run Text="{Binding Executor.DepartmentName, Mode=OneWay, StringFormat=' · {0}', TargetNullValue=''}"/>
                </TextBlock>
               </DockPanel>
               <DockPanel>
@@ -512,6 +511,31 @@
                    <Setter Property="Visibility" Value="Collapsed"/>
                    <Style.Triggers>
                     <DataTrigger Binding="{Binding EmployeeText}" Value="">
+                     <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                   </Style.Triggers>
+                  </Style>
+                 </TextBlock.Style>
+                </TextBlock>
+               </Grid>
+              </DockPanel>
+             </StackPanel>
+             <StackPanel Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource Label}" Text="Подразделение"/>
+              <DockPanel IsEnabled="{Binding CanEnterDepartment}">
+               <local:DirectoryPicker DockPanel.Dock="Right" x:Name="DepartmentList" Width="40" Margin="4,0,0,0"
+                         ItemsSource="{Binding Departments}" SelectedItem="{Binding Department, Mode=TwoWay}"
+                         AutomationProperties.Name="Выбор подразделения" ToolTip="Выбрать из справочника"/>
+               <Grid>
+                <TextBox x:Name="DepartmentEntry" Text="{Binding DepartmentText, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="{Binding DepartmentText}" AutomationProperties.Name="Подразделение"/>
+                <TextBlock Text="Введите подразделение" VerticalAlignment="Center" Margin="11,0" IsHitTestVisible="False"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}">
+                 <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                   <Setter Property="Visibility" Value="Collapsed"/>
+                   <Style.Triggers>
+                    <DataTrigger Binding="{Binding DepartmentText}" Value="">
                      <Setter Property="Visibility" Value="Visible"/>
                     </DataTrigger>
                    </Style.Triggers>
@@ -549,10 +573,6 @@
               </DockPanel>
              </StackPanel>
             </UniformGrid>
-            <DockPanel Margin="0,0,0,10" Visibility="{Binding ShowDepartments, Converter={StaticResource Visible}}">
-             <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="Подразделение нового исполнителя"/>
-             <local:DirectoryPicker x:Name="DepartmentList" ItemsSource="{Binding Departments}" SelectedItem="{Binding Department}" AutomationProperties.Name="Подразделение"/>
-            </DockPanel>
             <CheckBox x:Name="ConfirmNewEmployeeBox" Margin="0,0,0,10"
                       Visibility="{Binding ShowEmployeeConfirmation, Converter={StaticResource Visible}}"
                       IsChecked="{Binding ConfirmNewEmployee, Mode=TwoWay}"

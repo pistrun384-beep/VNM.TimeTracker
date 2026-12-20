@@ -41,7 +41,7 @@ public partial class MainViewModel
     private static string NameKey(string text) =>
         string.Join(" ", text.Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    private bool NeedsDepartment => ShowDepartments && Department == null && People == null &&
+    private bool NeedsDepartment => Engineer && Executor == null && string.IsNullOrWhiteSpace(Department) && People == null &&
         !string.IsNullOrWhiteSpace(EmployeeText) && !engineersByName.Contains(NameKey(EmployeeText));
 
     // A department kept while correcting a typo must not silently narrow a known name.
@@ -56,11 +56,11 @@ public partial class MainViewModel
     {
         ConfirmNewEmployee = false;
         match = NameMatch.None;
-        if (Engineer && Executor == null && Department != null && !string.IsNullOrWhiteSpace(EmployeeText))
+        if (Engineer && Executor == null && EnteredDepartment is { } unit && !string.IsNullOrWhiteSpace(EmployeeText))
         {
             var matches = engineersByName[NameKey(EmployeeText)];
-            if (matches.Any(e => e.DepartmentName != Department))
-                match = matches.Any(e => e.DepartmentName == Department) ? NameMatch.ChooseId : NameMatch.ConfirmNew;
+            if (matches.Any(e => !SameUnit(e.DepartmentName, unit)))
+                match = matches.Any(e => SameUnit(e.DepartmentName, unit)) ? NameMatch.ChooseId : NameMatch.ConfirmNew;
         }
         OnPropertyChanged(nameof(ShowEmployeeConfirmation));
         UpdateAssignment();
@@ -133,8 +133,25 @@ public partial class MainViewModel
     // WPF clears SelectedItem as ItemsSource changes. Ignore those transient nulls.
     public Employee? EmployeePick { get => Executor; set { if (value != null) Executor = value; } }
     public WorkType? TypePick { get => SelectedType; set { if (value != null) SelectedType = value; } }
-    public bool ShowDepartments => Engineer && Departments.Length > 1 && Executor == null;
-    partial void OnDepartmentsChanged(string[] value) => OnPropertyChanged(nameof(ShowDepartments));
+    public bool CanEnterDepartment => Executor == null;
+    private static bool SameUnit(string left, string right) =>
+        string.Equals(NameKey(left), NameKey(right), StringComparison.OrdinalIgnoreCase);
+    private string? EnteredDepartment => string.IsNullOrWhiteSpace(Department) ? null : NameKey(Department);
+    public string DepartmentText
+    {
+        get
+        {
+            if (Executor != null) return Executor.DepartmentName;
+            if (Department != null) return Department;
+            var matches = engineersByName[NameKey(EmployeeText)].Take(2).ToArray();
+            return matches.Length == 1 ? matches[0].DepartmentName : "";
+        }
+        set
+        {
+            if (CanEnterDepartment) Department = value;
+        }
+    }
+
     partial void OnDepartmentChanged(string? value)
     {
         People = null;
