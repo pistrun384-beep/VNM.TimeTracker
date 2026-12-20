@@ -23,8 +23,13 @@
                           AutomationProperties.Name="Роль" ToolTip="Выбрать роль" IsEnabled="{Binding Available}"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="0,0,30,0" VerticalAlignment="Center">
-                <Image Width="42" Height="42" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality"
-                       Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                <Viewbox Width="42" Height="42" Margin="0,0,12,0">
+                    <Canvas Width="48" Height="48">
+                        <Path Data="M24,1 L45,13 45,35 24,47 3,35 3,13 Z" Fill="#1669DA"/>
+                        <Path Data="M11,16 L21,34 34,11 M24,34 L30,34 39,18" Stroke="#FFFFFF"
+                              StrokeLineJoin="Round" StrokeThickness="4"/>
+                    </Canvas>
+                </Viewbox>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="ВОЛГОГРАДНЕФТЕМАШ" Foreground="{DynamicResource Brand}" FontFamily="Arial Narrow, Segoe UI" FontWeight="Bold" FontSize="17"/>
                     <TextBlock Text="Учёт трудозатрат" Foreground="{DynamicResource Muted}" FontSize="13"/>
