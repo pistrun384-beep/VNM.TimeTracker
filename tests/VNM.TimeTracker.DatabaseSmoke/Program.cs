@@ -185,7 +185,7 @@ internal static class Program
         Check(await db.Set<Order>().AnyAsync(o => o.Number == "1" && o.IsCompleted), "closed");
         Check(await db.Set<Work>().CountAsync(w => w.OrderNumber == "1") == 3, "journal");
         Check(await db.Set<Work>().AnyAsync(w => w.OrderNumber == "2" &&
-            w.State == WorkState.Cancelled && w.Hours == 1m), "cancelled");
+            w.State == WorkState.Cancelled && w.Hours == 0m), "cancelled without hidden draft hours");
 
         // Run only after verifying the original report on restart, on the disposable CI database.
         if (!write)
