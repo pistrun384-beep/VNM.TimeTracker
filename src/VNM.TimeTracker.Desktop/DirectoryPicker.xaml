@@ -1,7 +1,7 @@
 <UserControl x:Class="VNM.TimeTracker.Desktop.DirectoryPicker"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:local="clr-namespace:VNM.TimeTracker.Desktop"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  x:Name="Picker" Height="38" Focusable="False">
  <Grid>
   <ToggleButton x:Name="Opener" Cursor="Hand"

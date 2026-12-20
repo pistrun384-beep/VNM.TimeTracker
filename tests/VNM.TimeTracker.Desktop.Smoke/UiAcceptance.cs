@@ -18,10 +18,13 @@ internal static partial class Program
         var size = card.RenderSize;
         Require(card.IsVisible && Motion.GetShow(card) == Entrance.Rise && !layer.IsHitTestVisible,
             "Editor entrance and non-interactive hover layer");
-        bool original = Motion.GetLit(layer);
+        bool enabled = Motion.GetEnabled(window);
+        Require(enabled ? card.RenderTransform is TranslateTransform : card.RenderTransform.Value.IsIdentity, "Editor uses the window motion policy");
+        Motion.SetLit(layer, false);
+        await Task.Delay(180);
         for (int i = 0; i < 16; i++) Motion.SetLit(layer, i % 2 == 0);
         Motion.SetLit(layer, true);
-        Require(!SystemParameters.ClientAreaAnimation || layer.HasAnimatedProperties, "Hover transition starts");
+        Require(layer.HasAnimatedProperties == enabled, "Hover transition starts");
         await Task.Delay(350);
         await Layout(window);
         Require(layer.Opacity == 1 && card.RenderSize == size && card.RenderTransform.Value.IsIdentity,
@@ -31,8 +34,8 @@ internal static partial class Program
         await Layout(window);
         Require(layer.Opacity == 0, "Hover reversal settles");
         layer.ClearValue(Motion.LitProperty);
-        Require(Motion.GetLit(layer) == original || button.IsMouseOver == Motion.GetLit(layer), "Template still controls hover");
-        Console.WriteLine("OK: motion, rapid hover reversals, stable editor, Windows animations=" + SystemParameters.ClientAreaAnimation);
+        Require(button.IsMouseOver == Motion.GetLit(layer), "Template still controls hover");
+        Console.WriteLine("OK: motion, rapid hover reversals, stable editor, animations=" + enabled);
     }
 
     private static async Task CheckUi(MainWindow window, App app)
@@ -73,6 +76,9 @@ internal static partial class Program
                 new(new("3", "К-03", "Колонна", true), [], 0)];
             foreach (var data in new[] { example, Array.Empty<OrderReport>() })
             {
+                // CI runners often disable desktop effects. Exercise both policies on this window alone.
+                bool animate = data.Length == 0;
+                Motion.SetEnabled(window, animate);
                 var service = new TestServices(data);
                 var vm = new MainViewModel(service, service, service, service, service, service);
                 await vm.RefreshCommand.ExecuteAsync(null);
@@ -116,7 +122,7 @@ internal static partial class Program
                         Task read = refresh ? vm.RefreshCommand.ExecuteAsync(null) : vm.RoleChange;
                         await Layout(window);
                         var surface = (Border)list.Template.FindName("ListSurface", list);
-                        Require(refreshGlyph.RenderTransform is RotateTransform spin && spin.HasAnimatedProperties == SystemParameters.ClientAreaAnimation &&
+                        Require(refreshGlyph.RenderTransform is RotateTransform spin && spin.HasAnimatedProperties == animate &&
                             Equals(refreshGlyph.Foreground, window.FindResource("Accent")), "Loading stays inside refresh button");
                         Require(vm.Busy && list.IsVisible && !list.IsEnabled && vm.EmptyHint == "Загрузка…" &&
                             Equals(surface.Background, window.FindResource("Surface")), "Themed list during delayed read");
@@ -128,7 +134,7 @@ internal static partial class Program
                         Require(vm.Ready && !vm.Busy && list.IsEnabled && vm.SyncLabel == "", "Ready after delayed read");
                         Require(refreshGlyph.RenderTransform is RotateTransform { HasAnimatedProperties: false, Angle: 0 },
                             "Refresh animation removed on completion");
-                        if (!refresh && role == 1 && dark && data.Length > 0)
+                        if (!refresh && role == 1 && dark)
                             await CheckMotion(window);
                         if (data.Length == 0) Require(vm.OrderListHint == (vm.Manager ? "Создайте первый заказ" :
                             "Заказов пока нет"), "Role-specific empty list");
@@ -156,6 +162,7 @@ internal static partial class Program
         }
         finally
         {
+            window.SetResourceReference(Motion.EnabledProperty, SystemParameters.ClientAreaAnimationKey);
             window.DataContext = original;
             app.ApplyTheme(originalTheme);
             await Layout(window);

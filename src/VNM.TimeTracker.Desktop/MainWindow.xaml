@@ -2,6 +2,7 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:local="clr-namespace:VNM.TimeTracker.Desktop"
+ local:Motion.Enabled="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"
  Icon="/VNM.TimeTracker.Desktop;component/Assets/Vnm.ico"
  Title="Волгограднефтемаш · Учёт трудозатрат" Width="1240" Height="820" MinWidth="1000" MinHeight="660"
  Language="ru-RU" WindowStartupLocation="CenterScreen" Background="{DynamicResource Page}"
@@ -12,7 +13,7 @@
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" Margin="0,0,6,0"
                         IsEnabled="{Binding Available}" ToolTip="Обновить данные" AutomationProperties.Name="Обновить данные" Command="{Binding RefreshCommand}">
-                    <TextBlock x:Name="RefreshGlyph" Tag="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}" Text="&#xE72C;" RenderTransformOrigin="0.5,0.5">
+                    <TextBlock x:Name="RefreshGlyph" Text="&#xE72C;" RenderTransformOrigin="0.5,0.5">
                         <TextBlock.RenderTransform><RotateTransform/></TextBlock.RenderTransform>
                         <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
@@ -23,7 +24,7 @@
                                     <MultiDataTrigger>
                                         <MultiDataTrigger.Conditions>
                                             <Condition Binding="{Binding Busy}" Value="True"/>
-                                            <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                            <Condition Binding="{Binding (local:Motion.Enabled), RelativeSource={RelativeSource Self}}" Value="True"/>
                                             <Condition Binding="{Binding IsVisible, RelativeSource={RelativeSource Self}}" Value="True"/>
                                         </MultiDataTrigger.Conditions>
                                         <MultiDataTrigger.EnterActions>

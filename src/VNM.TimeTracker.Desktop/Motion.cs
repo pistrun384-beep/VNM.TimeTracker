@@ -9,6 +9,12 @@ public enum Entrance { None, Rise, Fade, Bar }
 
 public static class Motion
 {
+    public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
+        "Enabled", typeof(bool), typeof(Motion),
+        new FrameworkPropertyMetadata(SystemParameters.ClientAreaAnimation, FrameworkPropertyMetadataOptions.Inherits));
+    public static bool GetEnabled(DependencyObject target) => (bool)target.GetValue(EnabledProperty);
+    public static void SetEnabled(DependencyObject target, bool value) => target.SetValue(EnabledProperty, value);
+
     // Templates use these only on dedicated visual layers, never on rows or scroll hosts.
     public static readonly DependencyProperty ShowProperty = DependencyProperty.RegisterAttached(
         "Show", typeof(Entrance), typeof(Motion), new PropertyMetadata(Entrance.None, OnShowChanged));
@@ -53,14 +59,14 @@ public static class Motion
 
     private static void PopupOpened(object? sender, EventArgs args)
     {
-        if (sender is Popup { Child: { } child } && SystemParameters.ClientAreaAnimation)
+        if (sender is Popup { Child: { } child } popup && GetEnabled(popup))
             child.BeginAnimation(UIElement.OpacityProperty, Fade);
     }
 
     private static void VisibleChanged(object sender, DependencyPropertyChangedEventArgs args)
     {
         var element = (UIElement)sender;
-        bool play = element.IsVisible && SystemParameters.ClientAreaAnimation;
+        bool play = element.IsVisible && GetEnabled(element);
         switch (GetShow(element))
         {
             case Entrance.Rise:
@@ -89,14 +95,14 @@ public static class Motion
         layer.Opacity = to;
         // Reverse from the displayed value when the pointer rapidly crosses a control.
         DoubleAnimation? transition = null;
-        if (layer.IsVisible && SystemParameters.ClientAreaAnimation && from != to)
+        if (layer.IsVisible && GetEnabled(layer) && from != to)
             transition = from == 0 ? Light : from == 1 ? Dim : Transition(from, to, to == 1 ? 90 : 125);
         layer.BeginAnimation(UIElement.OpacityProperty, transition, HandoffBehavior.SnapshotAndReplace);
     }
 
     internal static void TurnIcon(UIElement icon)
     {
-        if (!SystemParameters.ClientAreaAnimation) return;
+        if (!GetEnabled(icon)) return;
         if (icon.RenderTransform is not RotateTransform) icon.RenderTransform = new RotateTransform();
         icon.RenderTransform.BeginAnimation(RotateTransform.AngleProperty, Turn);
     }
