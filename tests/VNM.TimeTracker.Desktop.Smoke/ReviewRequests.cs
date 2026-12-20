@@ -71,6 +71,8 @@ internal static partial class Program
             "Иванов Иван Иванович", "Отдел А", "Сверка")).ToArray();
         rows[0] = rows[0] with { Work = rows[0].Work with
             { State = WorkState.Completed, Hours = 2.5m, Finished = day.AddDays(1) } };
+        rows[2] = rows[2] with { Work = rows[2].Work with { State = WorkState.Paused } };
+        rows[3] = rows[3] with { Work = rows[3].Work with { State = WorkState.Cancelled, Finished = day } };
         var service = new TestServices([new(order, rows, 2.5m)])
         {
             TaskTypes = [new(1, "Сверка"), new(2, "Сверка"), new(3, "Анализ")]
@@ -101,8 +103,9 @@ internal static partial class Program
         var journal = (DataGrid)window.FindName("Journal");
         var workspace = (ScrollViewer)window.FindName("WorkspaceScroll");
         var action = (Button)window.FindName("EditSelectedWork");
+        var heading = (TextBlock)window.FindName("JournalHeading");
         Require(!journal.IsAncestorOf(action) && journal.Columns.All(c => !Equals(c.Header, "Действия")),
-            "One edit button outside the journal");
+            "Edit button outside the journal");
         window.WindowState = WindowState.Normal;
         window.Width = 1320;
         await Layout(window);
@@ -128,7 +131,7 @@ internal static partial class Program
                 if (role == 1) journal.SelectedIndex = 1;
                 journal.ScrollIntoView(journal.Items[0]);
                 await Layout(window);
-                Require(action.Visibility == (role == 1 ? Visibility.Visible : Visibility.Collapsed), "External edit button by role");
+                Require(action.Visibility == (role == 1 ? Visibility.Visible : Visibility.Collapsed), "Header button by role");
                 Require(Descendants<DataGridColumnHeader>(journal).Where(h => h.Column != null).All(h =>
                     h.HorizontalContentAlignment == HorizontalAlignment.Center &&
                     h.VerticalContentAlignment == VerticalAlignment.Center), "Centered column headers");
@@ -142,6 +145,7 @@ internal static partial class Program
                 if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)
                 {
                     var folder = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(temp, "desktop-ui"));
+                    // Include the heading and edit button so their position can be reviewed.
                     var card = (Border)((FrameworkElement)journal.Parent).Parent;
                     foreach (int dpi in new[] { 96, 144 })
                     {
@@ -169,21 +173,19 @@ internal static partial class Program
         }
         window.Width = window.MinWidth;
         await Layout(window);
-        journal.UnselectAll();
+        journal.SelectedIndex = -1;
         await Layout(window);
-        Require(action.IsVisible && !action.IsEnabled, "No edit without selection");
-        journal.SelectedIndex = 0;
-        await Layout(window);
-        Require(!action.IsEnabled, "Completed row cannot be edited");
-        journal.SelectedIndex = 1;
-        journal.ScrollIntoView(journal.SelectedItem, journal.Columns[0]);
-        await Layout(window);
-        Require(action.IsEnabled && Equals(action.CommandParameter, 2), "Edit selected work 2");
-        journal.SelectedIndex = 2;
-        action.BringIntoView();
+        Require(!action.IsEnabled && action.CommandParameter == null, "No edit without selection");
+        foreach (int index in new[] { 1, 0, 2, 3, 1 })
+        {
+            journal.SelectedIndex = index;
+            await Layout(window);
+            Require(action.IsEnabled == (index is 1 or 2) && Equals(action.CommandParameter, rows[index].Work.Id),
+                "Edit follows selected work and state " + index);
+        }
+        journal.ScrollIntoView(journal.Items[1]);
         await Layout(window);
         var narrowViewer = Descendants<ScrollViewer>(journal).First(v => v.ScrollableHeight > 0);
-        var position = action.TranslatePoint(new Point(), window);
         narrowViewer.ScrollToRightEnd();
         await Layout(window);
         var horizontal = Descendants<ScrollBar>(narrowViewer).First(b => b.Orientation == Orientation.Horizontal);
@@ -193,16 +195,20 @@ internal static partial class Program
         var probe = new TextBlock { Text = period.Text, FontSize = period.FontSize, FontFamily = period.FontFamily };
         probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Require(period.ActualWidth >= probe.DesiredSize.Width, "Unclipped dates at minimum width");
-        Require(action.IsVisible && action.IsEnabled && Equals(action.CommandParameter, 3) &&
-            action.TranslatePoint(new Point(), window) == position && position.Y + action.ActualHeight <=
-            journal.TranslatePoint(new Point(), window).Y, "External action stays above journal and follows selection");
+        var buttonCenter = action.TranslatePoint(new Point(action.ActualWidth / 2, action.ActualHeight / 2), window);
+        var titleCenter = heading.TranslatePoint(new Point(0, heading.ActualHeight / 2), window);
+        var journalRight = journal.TranslatePoint(new Point(journal.ActualWidth, 0), window);
+        Require(action.IsVisible && action.IsEnabled && Math.Abs(buttonCenter.Y - titleCenter.Y) < 2 &&
+            Math.Abs(buttonCenter.X + action.ActualWidth / 2 - journalRight.X) < 2,
+            "Edit stays at the right of the journal heading after horizontal scroll");
 
         staff.MenuPopup.IsOpen = true;
         await Layout(window);
         staff.MenuPopup.IsOpen = false;
         await model.RefreshCommand.ExecuteAsync(null);
         await Layout(window);
-        Require(!action.IsEnabled && journal.SelectedItem == null, "Refresh clears stale edit target");
+        Require(!action.IsEnabled && journal.SelectedItem == null && action.CommandParameter == null,
+            "Refresh clears the edit target");
         Require(workspace.IsEnabled && !staff.MenuPopup.IsOpen && !staff.Results.IsMouseCaptureWithin,
             "No stale picker capture after close and refresh");
         var inner = Descendants<ScrollViewer>(journal).First(v => v.ScrollableHeight > 0);

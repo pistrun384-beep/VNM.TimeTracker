@@ -229,9 +229,6 @@ public partial class MainViewModel : ObservableObject
     public string Overall => Dashboard.Hours;
     private static string Format(decimal value) => value.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + " ч";
 
-    public bool ShowActions => Engineer && Editable && !Editing &&
-        journal.Any(r => r.Work.State is WorkState.InProgress or WorkState.Paused);
-
     public IEnumerable<object> Rows
     {
         get
@@ -283,7 +280,6 @@ public partial class MainViewModel : ObservableObject
     private void UpdateJournal()
     {
         OnPropertyChanged(nameof(EmptyHint));
-        OnPropertyChanged(nameof(ShowActions));
         OnPropertyChanged(nameof(Rows));
     }
 
