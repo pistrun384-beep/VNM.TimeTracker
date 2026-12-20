@@ -76,7 +76,12 @@ internal static partial class Program
             e.Handled = true;
             app.Shutdown(1);
         };
-        app.InitializeComponent();
+        // The test subclass lives in a different assembly. Resolve the real WPF palettes by pack URI.
+        foreach (var resource in new[] { "Light", "Controls" })
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri($"pack://application:,,,/VNM.TimeTracker.Desktop;component/Themes/{resource}.xaml")
+            });
         app.Dispatcher.InvokeAsync(async () =>
         {
             try

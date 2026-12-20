@@ -36,6 +36,7 @@ internal static class Program
 
         var settings = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "db-window-" + mode + ".json");
         File.Delete(settings);
+        if (mode == "read") new WindowPreferences(1100, 720, true, 1).Save(settings);
         var app = new App { SettingsPath = settings };
         app.InitializeComponent();
         app.Dispatcher.InvokeAsync(async () =>
@@ -53,6 +54,19 @@ internal static class Program
                         "live diagnostics after startup migration");
                     Check(Directory.GetFiles(DatabaseStartup.BackupFolder, "before-upgrade-*.dump").Length == 1,
                         "one upgrade backup across restarts");
+                    if (mode == "read")
+                    {
+                        Check(vm.Engineer && window.WindowState == System.Windows.WindowState.Maximized,
+                            "restored role and maximized state");
+                        vm.RoleIndex = 0;
+                        await vm.RoleChange;
+                    }
+                    var details = new DiagnosticsWindow(window);
+                    details.Show();
+                    await window.ProbeAsync();
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Check(details.DataContext is DatabaseHealth { Connected: true }, "visible diagnostics");
+                    details.Close();
                     Console.WriteLine("OK: migration, verified backup, PostgreSQL diagnostics and no test services");
                 }
                 else Check(health is { Connected: false }, "offline diagnostics");
