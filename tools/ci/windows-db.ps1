@@ -26,6 +26,10 @@ try {
         $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
         $key = Join-Path $env:LOCALAPPDATA 'VNM.TimeTracker/local-55432.xml'
         $db = @('-X','-h','127.0.0.1','-p','55432','-U','postgres','-d','vnm_timetracker','-v','ON_ERROR_STOP=1','-Atc')
+        $missing = pwsh -NoProfile -File ./setup.ps1 -Port 55432 -Run 2>&1 | Out-String
+        if (!$LASTEXITCODE -or $missing -notmatch 'KEY_MISSING' -or (Test-Path $key)) {
+            throw 'Missing key diagnostic failed'
+        }
         foreach ($attempt in 1,2) {
             # Empty input is only for the temporary cluster's trusted postgres role.
             '' | pwsh -NoProfile -File ./setup.ps1 -Port 55432
@@ -44,6 +48,11 @@ try {
                 }
             }
         }
+        $badKey = Join-Path $env:LOCALAPPDATA 'VNM.TimeTracker/local-55433.xml'
+        Set-Content -LiteralPath $badKey -Value 'invalid'
+        $invalid = pwsh -NoProfile -File ./setup.ps1 -Port 55433 -Run 2>&1 | Out-String
+        if (!$LASTEXITCODE -or $invalid -notmatch 'KEY_INVALID') { throw 'Invalid key diagnostic failed' }
+        Write-Host 'OK: missing and corrupt key diagnostics'
         # Only the disposable cluster above is used. A newer schema must stop local setup.
         $future = '99991231000000_Future'
         Invoke-Checked psql ($db + ('INSERT INTO "__EFMigrationsHistory" VALUES (''{0}'',''10.0.0'')' -f $future))
