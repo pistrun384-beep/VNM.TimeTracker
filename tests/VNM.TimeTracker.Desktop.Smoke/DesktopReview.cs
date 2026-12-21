@@ -80,6 +80,8 @@ internal static partial class Program
         await Layout(window);
         department.MenuPopup.IsOpen = true;
         await Layout(window);
+        department.Search.Text = "ID 1";
+        Require(department.Results.Items.Count == 0, "ID 1 must not match ID 10 or ID 12");
         department.Search.Text = "id 12";
         await Layout(window);
         Require(department.Results.Items.Count == 1 &&

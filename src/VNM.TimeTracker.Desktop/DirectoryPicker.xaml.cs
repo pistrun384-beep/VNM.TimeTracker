@@ -12,7 +12,7 @@ public partial class DirectoryPicker : UserControl
 {
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
     private static readonly StringComparer Alphabet = StringComparer.Create(Russian, true);
-    internal sealed record Option(object Value, string Label)
+    internal sealed record Option(object Value, string Label, int Id)
     {
         public bool MatchesQuery(string query) => Matches(Label, query) ||
             Value is Employee employee && Matches(employee.DepartmentName, query);
@@ -56,10 +56,10 @@ public partial class DirectoryPicker : UserControl
     internal static Option[] Choices(IEnumerable items) =>
         items.Cast<object>().Select(item => item switch
         {
-            Employee e => new Option(e, $"{e.FullName} · ID {e.Id}"),
-            WorkType t => new Option(t, $"{t.Name} · ID {t.Id}"),
+            Employee e => new Option(e, $"{e.FullName} · ID {e.Id}", e.Id),
+            WorkType t => new Option(t, $"{t.Name} · ID {t.Id}", t.Id),
             // The editor and legacy foreign key expect the exact name, never the display label.
-            DepartmentOption d => new Option(d.Name, $"{d.Name} · ID {d.Id}"),
+            DepartmentOption d => new Option(d.Name, $"{d.Name} · ID {d.Id}", d.Id),
             _ => throw new ArgumentException("Unknown directory item.")
         }).OrderBy(item => item.Label, Alphabet).ToArray();
 
@@ -95,7 +95,12 @@ public partial class DirectoryPicker : UserControl
     {
         string query = Search.Text.Trim();
         Hint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var rows = query.Length == 0 ? options : options.Where(o => o.MatchesQuery(query)).ToArray();
+        // An explicit ID is exact. A prefix match could commit ID 10 instead of ID 1 on Enter.
+        var rows = query.Length == 0 ? options :
+            query.StartsWith("ID ", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(query.AsSpan(3).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int id)
+                ? options.Where(o => o.Id == id).ToArray()
+                : options.Where(o => o.MatchesQuery(query)).ToArray();
         Results.ItemsSource = rows;
         Empty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         var selected = rows.FirstOrDefault(o => Equals(o.Value, SelectedItem)) ?? rows.FirstOrDefault();

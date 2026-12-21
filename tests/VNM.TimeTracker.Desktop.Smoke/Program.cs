@@ -117,6 +117,11 @@ internal static partial class Program
                 await vm.RoleChange;
                 await Layout(window);
                 Require(Text(window).Contains("Исполнитель"), "Engineer page");
+                var unitEntry = (TextBox)window.FindName("DepartmentEntry");
+                unitEntry.Text = "Временный";
+                Require(vm.HasUnsavedInput, "Typed department creates a draft");
+                unitEntry.Clear();
+                Require(!vm.HasUnsavedInput, "Cleared department leaves no draft");
                 var employeeEntry = (TextBox)window.FindName("EmployeeEntry");
                 var typeEntry = (TextBox)window.FindName("TypeEntry");
                 var employeeList = (DirectoryPicker)window.FindName("EmployeeList");
@@ -269,6 +274,11 @@ internal static partial class Program
                 estimate.Text = "100";
                 await Layout(window);
                 Require(estimate.IsEnabled && result.Text.Contains("-12 ч (-12 %)"), "Estimate 100, actual 88");
+                vm.Summary.Query = "   ";
+                Require(vm.Summary.HasFilters && vm.Summary.CanCompare && vm.Summary.Estimate == "100",
+                    "Whitespace does not erase the estimate");
+                vm.Summary.ResetFiltersCommand.Execute(null);
+                Require(vm.Summary.Estimate == "100", "Clearing whitespace keeps estimate");
                 foreach (var invalid in new[] { "0", "-1", "1,", "1.012", "abc" })
                 {
                     vm.Summary.Estimate = invalid;
@@ -311,9 +321,15 @@ internal static partial class Program
                 await vm.RoleChange;
                 vm.Summary.SelectOnly("T-EDITOR");
                 EditorScenario.Export(vm, true);
+                await CheckDirectoryRefresh();
                 await CheckChoices();
                 await CheckDesktopReview();
                 await CheckReviewRequests(window, app);
+                var closed = TestWindow();
+                closed.Show();
+                await Layout(closed);
+                closed.Close();
+                Require(await closed.ProbeAsync() == null, "Diagnostics after close do not access disposed resources");
                 Console.WriteLine("OK: WPF demo, two palettes, three roles, 88 / 90.5 h and order selection.");
                 app.Shutdown(0);
             }
@@ -685,7 +701,8 @@ internal static partial class Program
                 var target = path + ext;
                 try
                 {
-                    ReportWorkbook.Save(UserRole.Economist, target, snapshot, "Фильтр & тест", true);
+                    const string caption = "Фильтр & тест\r\nПеренос\rстроки";
+                    ReportWorkbook.Save(UserRole.Economist, target, snapshot, caption, true);
                     string raw = File.ReadAllText(target);
                     Require(raw.Contains("Фильтр") && raw.Contains('\n'), "Readable Cyrillic and line breaks in " + ext);
                     var expected = snapshot.SelectMany(o => o.Rows).Select(r => (r.Work.Id, r.Work.Hours));
@@ -698,6 +715,7 @@ internal static partial class Program
                             .Select(r => r.GetProperty("Work"))
                             .Select(w => (w.GetProperty("Id").GetInt32(), w.GetProperty("Hours").GetDecimal()));
                         Require(expected.SequenceEqual(actual) && root.GetProperty("totalHours").GetDecimal() == summary.TotalHours &&
+                            root.GetProperty("filter").GetString() == caption &&
                             root.GetProperty("orders").GetArrayLength() == 2 && root.GetProperty("isDemo").GetBoolean(), "JSON");
                     }
                     else
@@ -705,7 +723,7 @@ internal static partial class Program
                         var xml = XDocument.Load(target);
                         var actual = xml.Descendants("Work").Select(w => ((int)w.Attribute("id")!, (decimal)w.Element("Hours")!));
                         Require(expected.SequenceEqual(actual) && (decimal?)xml.Root!.Attribute("totalHours") == summary.TotalHours &&
-                            xml.Root.Element("Filter")!.Value == "Фильтр & тест", "XML");
+                            xml.Root.Element("Filter")!.Value == caption, "XML");
                     }
                 }
                 finally { File.Delete(target); }
@@ -763,7 +781,12 @@ internal static partial class Program
             return PendingReport ?? (FailReport ? throw new InvalidOperationException("private detail")
                 : Task.FromResult<IReadOnlyList<OrderReport>>(data));
         }
-        Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync() => Task.FromResult<IReadOnlyList<Employee>>(Staff);
+        public Action? BeforeStaffRead { get; set; }
+        Task<IReadOnlyList<Employee>> IEmployeeService.ListAsync()
+        {
+            BeforeStaffRead?.Invoke();
+            return Task.FromResult<IReadOnlyList<Employee>>(Staff);
+        }
         public WorkType[] TaskTypes { get; set; } = [new(1, "КД"), new(2, "Архив")];
         Task<IReadOnlyList<WorkType>> IWorkTypeService.ListAsync() =>
             Task.FromResult<IReadOnlyList<WorkType>>(TaskTypes);
@@ -778,9 +801,10 @@ internal static partial class Program
             Closed.Add(number);
             return Task.CompletedTask;
         }
+        public DepartmentOption[] Units { get; set; } =
+            [new(10, "Отдел А"), new(5, "Отдел Б"), new(27, "КБ Реакторов"), new(12, "КБ  Реакторов")];
         public Task<IReadOnlyList<DepartmentOption>> DepartmentsAsync(UserRole role) =>
-            Task.FromResult<IReadOnlyList<DepartmentOption>>(
-                [new(10, "Отдел А"), new(5, "Отдел Б"), new(27, "КБ Реакторов"), new(12, "КБ  Реакторов")]);
+            Task.FromResult<IReadOnlyList<DepartmentOption>>(Units);
         public bool Ambiguous { get; set; }
         public WorkInput? LastInput { get; private set; }
         public async Task<Work> CreateWorkAsync(UserRole role, WorkInput input)
@@ -1288,6 +1312,20 @@ internal static partial class Program
             window.DataContext = original;
             await Layout(window);
         }
+    }
+
+    private static async Task CheckDirectoryRefresh()
+    {
+        var service = new TestServices([]);
+        service.BeforeStaffRead = () =>
+        {
+            service.Staff = [.. service.Staff, service.Staff[0] with { Id = 91, DepartmentName = "ОТК" }];
+            service.Units = [.. service.Units, new(73, "ОТК")];
+        };
+        var vm = new MainViewModel(service, service, service, service, service, service) { RoleIndex = 1 };
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.Executor = vm.Engineers.Single(e => e.Id == 91);
+        Require(vm.DepartmentId == 73, "Concurrent directory insert keeps department ID");
     }
 
     private static async Task CheckChoices()

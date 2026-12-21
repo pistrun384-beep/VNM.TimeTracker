@@ -6,6 +6,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/VNM.TimeTracker.Desktop/DatabaseStartup.cs" Link="DatabaseStartup.cs" />
     <ProjectReference Include="../../src/VNM.TimeTracker.Infrastructure/VNM.TimeTracker.Infrastructure.csproj" />
   </ItemGroup>
 </Project>
