@@ -108,8 +108,8 @@ public partial class MainWindow : Window
 
         panel.BeginAnimation(OpacityProperty, null);
         panel.RenderTransform.BeginAnimation(TranslateTransform.XProperty, null);
-        panel.Opacity = 0;
-        if (panel.RenderTransform is TranslateTransform transform) transform.X = 8;
+        panel.Opacity = 1;
+        if (panel.RenderTransform is TranslateTransform transform) transform.X = 0;
 
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
         panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
