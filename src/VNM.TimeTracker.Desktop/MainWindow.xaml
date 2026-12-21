@@ -110,8 +110,13 @@
     </Border>
     <Grid>
     <Grid IsEnabled="{Binding Available}">
-      <local:Overview x:Name="DashboardPanel" Visibility="{Binding Overview, Converter={StaticResource Visible}}"/>
-      <DockPanel Visibility="{Binding InWorkspace, Converter={StaticResource Visible}}">
+      <local:Overview x:Name="DashboardPanel" Visibility="{Binding Overview, Converter={StaticResource Visible}}"
+                     Opacity="1" RenderTransformOrigin="0.5,0.5">
+        <local:Overview.RenderTransform><TranslateTransform/></local:Overview.RenderTransform>
+      </local:Overview>
+      <DockPanel x:Name="WorkspacePanel" Visibility="{Binding InWorkspace, Converter={StaticResource Visible}}"
+                  Opacity="1" RenderTransformOrigin="0.5,0.5">
+        <DockPanel.RenderTransform><TranslateTransform/></DockPanel.RenderTransform>
         <Border DockPanel.Dock="Left" Width="248" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Background="{DynamicResource Surface}"
                 Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
          <DockPanel Margin="16,20,16,12">
