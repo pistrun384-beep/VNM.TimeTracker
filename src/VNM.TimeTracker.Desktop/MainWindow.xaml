@@ -579,7 +579,7 @@
                </TextBox.Style>
               </TextBox>
              </StackPanel>
-             <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
+             <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox x:Name="WorkStatePicker" ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название работы"/><TextBox Text="{Binding TaskName, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
             </DockPanel>
             <DockPanel>

@@ -19,6 +19,7 @@ internal static partial class Program
         var grid = (DataGrid)window.FindName("Journal");
         var number = (TextBox)window.FindName("NewNumber");
         var hours = (TextBox)window.FindName("WorkHours");
+        var state = (ComboBox)window.FindName("WorkStatePicker");
         var frames = new GifBitmapEncoder();
         string? temp = Environment.GetEnvironmentVariable("RUNNER_TEMP");
         string? output = temp == null ? null : Directory.CreateDirectory(Path.Combine(temp, "desktop-ui")).FullName;
@@ -97,6 +98,7 @@ internal static partial class Program
                         var rows = grid.ItemsSource;
                         var field = role == 0 ? number : hours;
                         double opacity = field.Opacity;
+                        var stateBorder = state.BorderBrush;
                         if (!refresh) vm.RoleIndex = role;
                         Task read = refresh ? vm.RefreshCommand.ExecuteAsync(null) : vm.RoleChange;
                         await Layout(window);
@@ -113,6 +115,8 @@ internal static partial class Program
                             // Exceed the previous 180 ms delay and 80 ms dimming transition.
                             await Task.Delay(350);
                             await Layout(window);
+                            if (vm.Engineer)
+                                Require(Equals(state.BorderBrush, stateBorder), "Stable work state border during refresh");
                             Require(!nav.IsEnabled && nav.Opacity == 1 && field.IsVisible && !field.IsEnabled &&
                                 field.Opacity == opacity && (vm.OrderListHint, vm.EmptyHint) == hints,
                                 "Slow refresh locks input without dimming or brightening fields");
