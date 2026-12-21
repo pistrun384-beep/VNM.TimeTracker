@@ -256,7 +256,7 @@ public partial class MainViewModel : ObservableObject
         public string Dates => $"{Work.Started:dd.MM.yyyy} → {Work.Finished?.ToString("dd.MM.yyyy") ?? "—"}";
     }
 
-    private void UpdateScreen()
+    private void UpdateScreen(bool keepRows = false)
     {
         Confirming = false;
         if (Ready || Busy) Message = "";
@@ -274,7 +274,8 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(Total));
         OnPropertyChanged(nameof(Overall));
-        UpdateJournal();
+        if (keepRows) OnPropertyChanged(nameof(EmptyHint));
+        else UpdateJournal();
     }
 
     private void UpdateJournal()
@@ -632,15 +633,19 @@ public partial class MainViewModel : ObservableObject
                         throw new InvalidOperationException("Journal changed during refresh.");
                 }
             }
+            // An unchanged read must not reset selection or scroll in the grid.
+            bool keepRows = save == null && Ready && ShowSingleOrder && Equals(Selected, current)
+                && journalReady == (current != null) && journal.SequenceEqual(entries);
+            bool wasEditing = Editing;
             journal = entries;
             journalReady = current != null && ShowSingleOrder;
 
             // Changing ItemsSource can clear two-way ComboBox selections synchronously.
             if (Ready) RememberDraft(Selected);
-            DepartmentOptions = units;
-            Engineers = staff;
-            Types = types;
-            Items = list;
+            if (!DepartmentOptions.SequenceEqual(units)) DepartmentOptions = units;
+            if (!Engineers.SequenceEqual(staff)) Engineers = staff;
+            if (!Types.SequenceEqual(types)) Types = types;
+            if (!Items.SequenceEqual(list)) Items = list;
             SuggestNumber(list);
             Selected = current;
             OpenEditor(current);
@@ -648,7 +653,7 @@ public partial class MainViewModel : ObservableObject
             if (saved && HighlightedOrder == null) ClearFilters();
             ApplyOverview(overview);
             Ready = true;
-            UpdateScreen();
+            UpdateScreen(keepRows && wasEditing == Editing);
             SyncLabel = "";
             SuccessNotice = saved;
             Message = rejection ?? success;

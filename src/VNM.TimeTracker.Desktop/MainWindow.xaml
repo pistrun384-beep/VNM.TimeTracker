@@ -17,21 +17,11 @@
                 <Button Style="{StaticResource Nav}" Width="40" Padding="0" Margin="0,0,6,0"
                         IsEnabled="{Binding Available}" ToolTip="Обновить данные" AutomationProperties.Name="Обновить данные" Command="{Binding RefreshCommand}">
                     <TextBlock x:Name="RefreshGlyph" Text="&#xE72C;" RenderTransformOrigin="0.5,0.5">
-                        <TextBlock.RenderTransform><RotateTransform/></TextBlock.RenderTransform>
                         <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Busy}" Value="True">
                                         <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
-                                        <DataTrigger.EnterActions>
-                                            <BeginStoryboard x:Name="RefreshSpin">
-                                                <Storyboard>
-                                                    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                                                                     From="0" To="360" Duration="0:0:1" RepeatBehavior="Forever"/>
-                                                </Storyboard>
-                                            </BeginStoryboard>
-                                        </DataTrigger.EnterActions>
-                                        <DataTrigger.ExitActions><RemoveStoryboard BeginStoryboardName="RefreshSpin"/></DataTrigger.ExitActions>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -58,40 +48,24 @@
                     <TextBlock Text="Учёт трудозатрат" Foreground="{DynamicResource Muted}" FontSize="13"/>
                 </StackPanel>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding Available}">
-                <Button Command="{Binding NavigateCommand}" Width="104" CommandParameter="overview" Margin="0,0,4,0">
-                    <Button.Style>
-                        <Style BasedOn="{StaticResource Nav}" TargetType="Button">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Overview}" Value="True">
-                                    <Setter Property="Background" Value="{DynamicResource FocusFill}"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
+            <Grid VerticalAlignment="Center" IsEnabled="{Binding Available}">
+              <Border x:Name="NavHighlight" HorizontalAlignment="Left" Background="{DynamicResource FocusFill}"
+                      CornerRadius="8" IsHitTestVisible="False"/>
+              <StackPanel Orientation="Horizontal">
+                <Button Style="{StaticResource Nav}" Command="{Binding NavigateCommand}" x:Name="OverviewNav" Width="104" CommandParameter="overview" Margin="0,0,4,0">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE80F;" Style="{StaticResource Glyph}" Margin="0,0,9,0"/>
                         <TextBlock Text="Обзор"/>
                     </StackPanel>
                 </Button>
-                <Button Command="{Binding NavigateCommand}" x:Name="WorkspaceNav" Width="156" CommandParameter="workspace" Margin="0,0,4,0">
-                    <Button.Style>
-                        <Style BasedOn="{StaticResource Nav}" TargetType="Button">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding InWorkspace}" Value="True">
-                                    <Setter Property="Background" Value="{DynamicResource FocusFill}"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
+                <Button Style="{StaticResource Nav}" Command="{Binding NavigateCommand}" x:Name="WorkspaceNav" Width="156" CommandParameter="workspace" Margin="0,0,4,0">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE8FD;" Style="{StaticResource Glyph}" Margin="0,0,9,0"/>
                         <TextBlock Text="{Binding WorkspaceLabel}"/>
                     </StackPanel>
                 </Button>
-            </StackPanel>
+              </StackPanel>
+            </Grid>
         </DockPanel>
     </Border>
     <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" Padding="22,8">
@@ -595,17 +569,17 @@
                <TextBox.Style>
                 <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                  <Style.Triggers>
-                  <Trigger Property="IsEnabled" Value="False">
+                  <DataTrigger Binding="{Binding NeedsHours}" Value="False">
                    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
                    <Setter Property="Background" Value="{DynamicResource Soft}"/>
                    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-                  </Trigger>
+                  </DataTrigger>
                  </Style.Triggers>
                 </Style>
                </TextBox.Style>
               </TextBox>
              </StackPanel>
-             <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
+             <StackPanel DockPanel.Dock="Right" Width="210"><StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Состояние"/><ComboBox x:Name="WorkStatePicker" ItemsSource="{Binding States}" SelectedIndex="{Binding StateIndex}"/></StackPanel></StackPanel>
              <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Label}" Text="Название работы"/><TextBox Text="{Binding TaskName, UpdateSourceTrigger=PropertyChanged}"/></StackPanel>
             </DockPanel>
             <DockPanel>

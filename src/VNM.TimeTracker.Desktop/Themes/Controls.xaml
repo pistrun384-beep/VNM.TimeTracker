@@ -1,4 +1,5 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:local="clr-namespace:VNM.TimeTracker.Desktop"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Calendar.xaml"/>
@@ -23,12 +24,26 @@
         <Setter Property="Padding" Value="18,16"/>
         <Setter Property="Margin" Value="0,0,0,14"/>
     </Style>
-    <!-- Input locks immediately. Skip the disabled flash during short database reads. -->
-    <Storyboard x:Key="DimDisabledControl">
-        <DoubleAnimation Storyboard.TargetProperty="Opacity" BeginTime="0:0:0.18"
-                         Duration="0:0:0.08" To=".55"/>
-    </Storyboard>
-    <Style TargetType="Button">
+    <!-- Keep the last visual state while the window temporarily blocks input. -->
+    <local:StableControlStateConverter x:Key="StableState"/>
+    <MultiBinding x:Key="StableHover" Converter="{StaticResource StableState}" Mode="OneWay">
+        <Binding RelativeSource="{RelativeSource AncestorType=Window}" Path="DataContext.Busy" FallbackValue="False"/>
+        <Binding RelativeSource="{RelativeSource Self}" Path="IsMouseOver"/>
+    </MultiBinding>
+    <Style x:Key="StableControl" TargetType="Control">
+        <Style.Triggers>
+            <DataTrigger Value="False">
+                <DataTrigger.Binding>
+                    <MultiBinding Converter="{StaticResource StableState}" Mode="OneWay">
+                        <Binding RelativeSource="{RelativeSource AncestorType=Window}" Path="DataContext.Busy" FallbackValue="False"/>
+                        <Binding RelativeSource="{RelativeSource Self}" Path="IsEnabled"/>
+                    </MultiBinding>
+                </DataTrigger.Binding>
+                <Setter Property="Opacity" Value=".55"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style TargetType="Button" BasedOn="{StaticResource StableControl}">
         <Setter Property="Height" Value="38"/>
         <Setter Property="Padding" Value="16,0"/>
         <Setter Property="Background" Value="{DynamicResource Primary}"/>
@@ -47,21 +62,15 @@
                                           RecognizesAccessKey="True"/>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
+                        <DataTrigger Binding="{StaticResource StableHover}" Value="True">
                             <Setter TargetName="Tint" Property="Background" Value="#252F91FF"/>
-                        </Trigger>
+                        </DataTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Tint" Property="BorderBrush" Value="#6EBFFF"/>
                             <Setter TargetName="Tint" Property="BorderThickness" Value="2"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Tint" Property="Background" Value="#3200183E"/>
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Trigger.EnterActions>
-                                <BeginStoryboard x:Name="DimButton" Storyboard="{StaticResource DimDisabledControl}"/>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="DimButton"/></Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -83,7 +92,7 @@
         <Setter Property="FontSize" Value="17"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
-    <Style TargetType="TextBox">
+    <Style TargetType="TextBox" BasedOn="{StaticResource StableControl}">
         <Setter Property="Height" Value="38"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
         <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
@@ -100,12 +109,6 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Trigger.EnterActions>
-                                <BeginStoryboard x:Name="DimInput" Storyboard="{StaticResource DimDisabledControl}"/>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="DimInput"/></Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -151,7 +154,7 @@
                             <Setter TargetName="Arrow" Property="Data" Value="M0,5 L5,0 10,5"/>
                             <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource Accent}"/>
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+                        <DataTrigger Binding="{StaticResource StableHover}" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Hover}"/></DataTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -178,7 +181,7 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <Style TargetType="ComboBox">
+    <Style TargetType="ComboBox" BasedOn="{StaticResource StableControl}">
         <Setter Property="Height" Value="38"/>
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
         <Setter Property="Background" Value="{DynamicResource Input}"/>
@@ -207,6 +210,7 @@
                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
                         <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
+                               PopupAnimation="{DynamicResource {x:Static SystemParameters.ComboBoxPopupAnimationKey}}"
                                IsOpen="{TemplateBinding IsDropDownOpen}">
                             <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}"
                                     BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,3"
@@ -222,13 +226,7 @@
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Trigger.EnterActions>
-                                <BeginStoryboard x:Name="DimCombo" Storyboard="{StaticResource DimDisabledControl}"/>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="DimCombo"/></Trigger.ExitActions>
-                        </Trigger>
+                        <DataTrigger Binding="{StaticResource StableHover}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -262,7 +260,7 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <Style TargetType="DatePicker">
+    <Style TargetType="DatePicker" BasedOn="{StaticResource StableControl}">
         <Setter Property="CalendarStyle" Value="{StaticResource DatePopup}"/>
         <Setter Property="Background" Value="{DynamicResource Input}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
@@ -316,18 +314,12 @@
                         <Trigger Property="IsDropDownOpen" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Trigger.EnterActions>
-                                <BeginStoryboard x:Name="DimDate" Storyboard="{StaticResource DimDisabledControl}"/>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="DimDate"/></Trigger.ExitActions>
-                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
-    <Style TargetType="CheckBox">
+    <Style TargetType="CheckBox" BasedOn="{StaticResource StableControl}">
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -352,15 +344,14 @@
                             <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Primary}"/>
                             <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
+                        <DataTrigger Binding="{StaticResource StableHover}" Value="True">
                             <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                             <Setter TargetName="Ring" Property="Background" Value="{DynamicResource Hover}"/>
-                        </Trigger>
+                        </DataTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value=".48"/>
                             <Setter Property="Cursor" Value="Arrow"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -420,7 +411,7 @@
                             <Setter TargetName="Before" Property="Command" Value="ScrollBar.PageLeftCommand"/>
                             <Setter TargetName="After" Property="Command" Value="ScrollBar.PageRightCommand"/>
                         </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
+                        <Trigger Property="Maximum" Value="0">
                             <Setter TargetName="Rail" Property="Opacity" Value="0"/>
                             <Setter TargetName="PART_Track" Property="Opacity" Value="0"/>
                         </Trigger>
