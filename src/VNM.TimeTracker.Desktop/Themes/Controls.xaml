@@ -191,7 +191,7 @@
                                           Content="{TemplateBinding SelectionBoxItem}"
                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
-                        <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
+                        <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" PopupAnimation="Fade" Focusable="False"
                                IsOpen="{TemplateBinding IsDropDownOpen}">
                             <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}"
                                     BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,3"
