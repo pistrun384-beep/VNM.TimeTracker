@@ -23,6 +23,11 @@
         <Setter Property="Padding" Value="18,16"/>
         <Setter Property="Margin" Value="0,0,0,14"/>
     </Style>
+    <!-- Input locks immediately. Skip the disabled flash during short database reads. -->
+    <Storyboard x:Key="DimDisabledControl">
+        <DoubleAnimation Storyboard.TargetProperty="Opacity" BeginTime="0:0:0.18"
+                         Duration="0:0:0.08" To=".55"/>
+    </Storyboard>
     <Style TargetType="Button">
         <Setter Property="Height" Value="38"/>
         <Setter Property="Padding" Value="16,0"/>
@@ -52,7 +57,12 @@
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Tint" Property="Background" Value="#3200183E"/>
                         </Trigger>
-                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".55"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="DimButton" Storyboard="{StaticResource DimDisabledControl}"/>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="DimButton"/></Trigger.ExitActions>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -91,7 +101,12 @@
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
-                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".58"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="DimInput" Storyboard="{StaticResource DimDisabledControl}"/>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="DimInput"/></Trigger.ExitActions>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -208,7 +223,12 @@
                             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".55"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="DimCombo" Storyboard="{StaticResource DimDisabledControl}"/>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="DimCombo"/></Trigger.ExitActions>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -297,7 +317,10 @@
                             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value=".58"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="DimDate" Storyboard="{StaticResource DimDisabledControl}"/>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="DimDate"/></Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

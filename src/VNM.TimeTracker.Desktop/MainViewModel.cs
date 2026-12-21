@@ -187,7 +187,7 @@ public partial class MainViewModel : ObservableObject
     public bool ShowSingleOrder => Manager || Engineer;
     public string JournalTitle => Economist ? "Завершённые работы по выбранным заказам" : "Работы по заказу";
     private bool loadFailed;
-    private bool Loading => Busy || (!Ready && !loadFailed);
+    private bool Loading => !Ready && !loadFailed;
     public string OrderListHint => !Enum.IsDefined(Role) ? Denied : Loading ? "Загрузка…" :
         !Ready ? "Заказы недоступны" :
         Items.Length > 0 ? "Нет совпадений. Сбросьте фильтры." :

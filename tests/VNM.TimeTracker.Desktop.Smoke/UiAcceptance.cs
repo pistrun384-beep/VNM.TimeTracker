@@ -54,6 +54,8 @@ internal static partial class Program
                 vm.NavigateCommand.Execute("workspace");
                 window.DataContext = vm;
                 await Layout(window);
+                var nav = (Button)window.FindName("WorkspaceNav");
+                var bounds = new Rect(nav.TranslatePoint(new Point(), window), nav.RenderSize);
                 Require(vm.Number == (data.Length == 0 ? "1" : "4") && !vm.HasUnsavedInput, "Free number, clean form");
                 if (data.Length > 0)
                 {
@@ -87,13 +89,16 @@ internal static partial class Program
                     {
                         var gate = new TaskCompletionSource<IReadOnlyList<Order>>(TaskCreationOptions.RunContinuationsAsynchronously);
                         service.PendingOrders = gate.Task;
+                        var hints = (vm.OrderListHint, vm.EmptyHint);
                         if (!refresh) vm.RoleIndex = role;
                         Task read = refresh ? vm.RefreshCommand.ExecuteAsync(null) : vm.RoleChange;
                         await Layout(window);
+                        Require(new Rect(nav.TranslatePoint(new Point(), window), nav.RenderSize) == bounds,
+                            "Navigation stays fixed while switching roles and refreshing");
                         var surface = (Border)list.Template.FindName("ListSurface", list);
                         Require(refreshGlyph.RenderTransform is RotateTransform { HasAnimatedProperties: true } &&
                             Equals(refreshGlyph.Foreground, window.FindResource("Accent")), "Loading stays inside refresh button");
-                        Require(vm.Busy && list.IsVisible && !list.IsEnabled && vm.EmptyHint == "Загрузка…" &&
+                        Require(vm.Busy && list.IsVisible && !list.IsEnabled && (refresh ? (vm.OrderListHint, vm.EmptyHint) == hints : vm.EmptyHint == "Загрузка…") &&
                             Equals(surface.Background, window.FindResource("Surface")), "Themed list during delayed read");
                         if (data.Length > 0) Capture();
                         service.PendingOrders = null;
