@@ -59,7 +59,7 @@
                 </StackPanel>
             </StackPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding Available}">
-                <Button Command="{Binding NavigateCommand}" CommandParameter="overview" Margin="0,0,4,0">
+                <Button Command="{Binding NavigateCommand}" Width="104" CommandParameter="overview" Margin="0,0,4,0">
                     <Button.Style>
                         <Style BasedOn="{StaticResource Nav}" TargetType="Button">
                             <Style.Triggers>
@@ -75,7 +75,7 @@
                         <TextBlock Text="Обзор"/>
                     </StackPanel>
                 </Button>
-                <Button Command="{Binding NavigateCommand}" CommandParameter="workspace" Margin="0,0,4,0">
+                <Button Command="{Binding NavigateCommand}" x:Name="WorkspaceNav" Width="156" CommandParameter="workspace" Margin="0,0,4,0">
                     <Button.Style>
                         <Style BasedOn="{StaticResource Nav}" TargetType="Button">
                             <Style.Triggers>
@@ -116,7 +116,7 @@
                 Visibility="{Binding ShowSingleOrder, Converter={StaticResource Visible}}">
          <DockPanel Margin="16,20,16,12">
           <StackPanel DockPanel.Dock="Top">
-           <TextBlock Text="Заказы" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,16"/>
+           <TextBlock Foreground="{DynamicResource Ink}" Text="Заказы" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,16"/>
            <TextBlock Style="{StaticResource Label}" Text="Номер, название, обозначение"/>
            <TextBox Text="{Binding OrderQuery, UpdateSourceTrigger=PropertyChanged}"
                     AutomationProperties.Name="Поиск заказов"/>
@@ -238,7 +238,7 @@
              <Path Data="M0,0 L5,5 10,0" Stroke="White" StrokeThickness="1.5" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
            </Button>
-           <TextBlock FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Heading}"/>
+           <TextBlock FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" Text="{Binding Heading}"/>
           </DockPanel>
           <Border Style="{StaticResource Card}" Visibility="{Binding Economist, Converter={StaticResource Visible}}">
            <StackPanel DataContext="{Binding Summary}">
@@ -435,7 +435,7 @@
             <StackPanel DockPanel.Dock="Right" Width="126" Margin="10,0,0,0">
              <TextBlock Style="{StaticResource Label}" Text="По всем заказам"/>
              <Viewbox Height="30" HorizontalAlignment="Left" StretchDirection="DownOnly">
-               <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding Overall}"/>
+               <TextBlock FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Text="{Binding Overall}"/>
              </Viewbox>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Width="150">
@@ -450,14 +450,14 @@
             </StackPanel>
             <StackPanel>
              <TextBlock Style="{StaticResource Label}" Text="Выбранный заказ"/>
-             <TextBlock Focusable="True" AutomationProperties.Name="{Binding CurrentOrder}" Text="{Binding CurrentOrder}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+             <TextBlock Focusable="True" AutomationProperties.Name="{Binding CurrentOrder}" Foreground="{DynamicResource Ink}" Text="{Binding CurrentOrder}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
              <TextBlock Focusable="True" AutomationProperties.Name="{Binding Selected.Designation}" Text="{Binding Selected.Designation}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             </StackPanel>
            </DockPanel>
           </Border>
           <Border Style="{StaticResource Card}" Visibility="{Binding Manager, Converter={StaticResource Visible}}" IsEnabled="{Binding Ready}">
            <StackPanel>
-            <TextBlock FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10" Text="Новый заказ"/>
+            <TextBlock FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10" Foreground="{DynamicResource Ink}" Text="Новый заказ"/>
             <Grid KeyboardNavigation.TabNavigation="Local">
              <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/><ColumnDefinition Width="1.5*"/>
@@ -645,7 +645,7 @@
                      Command="{Binding EditWorkCommand}" CommandParameter="{Binding SelectedValue, ElementName=Journal}"
                      ToolTip="Выберите работу в состоянии «В работе» или «Приостановлена»"
                      ToolTipService.ShowOnDisabled="True"/>
-             <TextBlock x:Name="JournalHeading" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" Text="{Binding JournalTitle}"/>
+             <TextBlock Foreground="{DynamicResource Ink}" x:Name="JournalHeading" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" Text="{Binding JournalTitle}"/>
             </DockPanel>
             <DataGrid ScrollViewer.HorizontalScrollBarVisibility="Auto" x:Name="Journal" SelectedValuePath="WorkId" PreviewMouseWheel="JournalWheel" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Line}"

@@ -14,11 +14,11 @@
             </Style.Triggers>
         </Style>
     </UserControl.Resources>
-    <ScrollViewer x:Name="OverviewScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="OverviewScroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="26,20,26,10">
         <DockPanel Margin="0,0,0,18">
             <StackPanel>
-                <TextBlock Text="Обзор производства" FontWeight="SemiBold" FontSize="27"/>
+                <TextBlock Foreground="{DynamicResource Ink}" Text="Обзор производства" FontWeight="SemiBold" FontSize="27"/>
                 <TextBlock Text="Трудозатраты по всем заказам за всё время" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
             </StackPanel>
         </DockPanel>
