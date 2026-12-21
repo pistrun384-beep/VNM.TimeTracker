@@ -13,54 +13,35 @@ if (args is ["--check-report", ..])
 
 if (args is ["--local"])
 {
-    var user = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("VNM_CONNECTION")
-        ?? throw new InvalidOperationException("Run setup.ps1 first"));
-    if (user.Host != "127.0.0.1" || user.Username != "vnm_user" || user.Database != "vnm_timetracker"
-        || user.Password is not { Length: 64 } secret || !secret.All(Uri.IsHexDigit))
-        throw new InvalidOperationException("Invalid local configuration.");
-    Console.Write("PostgreSQL password for postgres: ");
-    var password = new System.Text.StringBuilder();
-    if (Console.IsInputRedirected)
+    try
     {
-        password.Append(Console.ReadLine() ?? throw new InvalidOperationException("Missing password input."));
+        await ConfigureLocalAsync();
+        await DatabaseStartup.PrepareAsync();
+        await CheckDirectoriesAsync(new PostgresServices());
+        Console.WriteLine("OK: PostgreSQL ready.");
     }
-    else while (true)
+    catch (Exception error)
     {
-        var key = Console.ReadKey(true);
-        if (key.Key == ConsoleKey.Enter) break;
-        if (key.Key == ConsoleKey.Backspace && password.Length > 0) password.Length--;
-        else if (!char.IsControl(key.KeyChar)) password.Append(key.KeyChar);
+        string reason = error switch
+        {
+            DatabaseStartupException => error.Message,
+            PostgresException { SqlState: "28P01" or "28000" } =>
+                "[LOGIN] Сервер отклонил вход. Проверьте пароль postgres и правила доступа.",
+            PostgresException { SqlState: "42501" } =>
+                "[PERMISSION] У пользователя PostgreSQL недостаточно прав для настройки.",
+            PostgresException pg => $"[SQL] Ошибка PostgreSQL. SQLSTATE {pg.SqlState}.",
+            NpgsqlException { InnerException: System.Net.Sockets.SocketException } or TimeoutException =>
+                "[CONNECT] Нет соединения с PostgreSQL. Проверьте службу и порт на 127.0.0.1.",
+            NpgsqlException => "[POSTGRES] Ошибка обмена с PostgreSQL. Проверьте параметры входа и журнал сервера.",
+            LocalSetupException => error.Message,
+            _ => $"[SETUP] Не удалось завершить настройку ({error.GetType().Name})."
+        };
+        Console.Error.WriteLine(reason);
+        Environment.ExitCode = 1;
     }
-    Console.WriteLine();
-    var admin = new NpgsqlConnectionStringBuilder
-    {
-        Host = user.Host, Port = user.Port, Database = "postgres", Username = "postgres",
-        Password = password.ToString(), Pooling = false
-    };
-    await using var conn = new NpgsqlConnection(admin.ConnectionString);
-    await conn.OpenAsync();
-    async Task<object?> Sql(string sql)
-    {
-        await using var command = new NpgsqlCommand(sql, conn);
-        return await command.ExecuteScalarAsync();
-    }
-    var owner = await Sql("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='vnm_timetracker'");
-    if (owner != null && !Equals(owner, "vnm_user"))
-        throw new InvalidOperationException("Existing database has another owner. Stopped.");
-    if (await Sql("SELECT 1 FROM pg_roles WHERE rolname='vnm_user'") == null)
-    {
-        if (owner != null) throw new InvalidOperationException();
-        await Sql($"CREATE ROLE vnm_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '{secret}'");
-    }
-    else
-    {
-        var probe = new NpgsqlConnectionStringBuilder(user.ConnectionString) { Database = "postgres" };
-        await using var existing = new NpgsqlConnection(probe.ConnectionString);
-        await existing.OpenAsync();
-    }
-    if (owner == null) await Sql("CREATE DATABASE vnm_timetracker OWNER vnm_user ENCODING 'UTF8' TEMPLATE template0");
+    return;
 }
-else if (args is not ["--test"] and not ["--verify"]) throw new ArgumentException("Use --local, --test or --verify");
+if (args is not ["--test"] and not ["--verify"]) throw new ArgumentException("Use --local, --test or --verify");
 
 if (args[0] != "--local" && new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("VNM_CONNECTION")!).Database != "vnm_ci")
     throw new InvalidOperationException("Tests require vnm_ci.");
@@ -121,18 +102,6 @@ if (args[0] == "--verify")
     return;
 }
 
-if (args[0] == "--local")
-{
-    // Use the same schema check and verified pre-upgrade backup as the Windows client.
-    try { await DatabaseStartup.PrepareAsync(); }
-    catch (DatabaseStartupException error)
-    {
-        Console.Error.WriteLine(error.Message);
-        Environment.ExitCode = 1;
-        return;
-    }
-}
-else
 {
     // Verify idempotence only on the disposable CI database.
     await using var db = ProductionContext.FromEnvironment();
@@ -140,8 +109,7 @@ else
     await db.Database.MigrateAsync();
 }
 var service = new PostgresServices();
-if ((await ((IEmployeeService)service).ListAsync()).Count < 3 || (await ((IWorkTypeService)service).ListAsync()).Count < 2)
-    throw new InvalidOperationException("Check seed data.");
+await CheckDirectoriesAsync(service);
 if (args[0] == "--test")
 {
     var example = Report.Example();
@@ -162,3 +130,67 @@ if (args[0] == "--test")
         throw new InvalidOperationException("Acceptance failed.");
 }
 Console.WriteLine("OK: PostgreSQL ready.");
+
+static async Task CheckDirectoriesAsync(PostgresServices services)
+{
+    if ((await ((IEmployeeService)services).ListAsync()).Count < 3)
+        throw new LocalSetupException("[EMPLOYEES] В справочнике меньше трёх активных сотрудников.");
+    if ((await ((IWorkTypeService)services).ListAsync()).Count < 2)
+        throw new LocalSetupException("[WORK_TYPES] В справочнике меньше двух типов работ.");
+}
+
+static async Task ConfigureLocalAsync()
+{
+    var user = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("VNM_CONNECTION")
+        ?? throw new LocalSetupException("Run setup.ps1 first"));
+    if (user.Host != "127.0.0.1" || user.Username != "vnm_user" || user.Database != "vnm_timetracker"
+        || user.Password is not { Length: 64 } secret || !secret.All(Uri.IsHexDigit))
+        throw new LocalSetupException("Проверьте параметры подключения и локальный ключ.");
+    Console.Write("Введите пароль postgres для 127.0.0.1:{0} > ", user.Port);
+    var password = new System.Text.StringBuilder();
+    if (Console.IsInputRedirected)
+    {
+        password.Append(Console.ReadLine() ?? throw new LocalSetupException("Не получен пароль postgres."));
+    }
+    else while (true)
+    {
+        var key = Console.ReadKey(true);
+        if (key.Key == ConsoleKey.Enter) break;
+        if (key.Key == ConsoleKey.Backspace && password.Length > 0) password.Length--;
+        else if (!char.IsControl(key.KeyChar)) password.Append(key.KeyChar);
+    }
+    Console.WriteLine();
+    var admin = new NpgsqlConnectionStringBuilder
+    {
+        Host = user.Host, Port = user.Port, Database = "postgres", Username = "postgres",
+        Password = password.ToString(), Pooling = false
+    };
+    await using var conn = new NpgsqlConnection(admin.ConnectionString);
+    await conn.OpenAsync();
+    async Task<object?> Sql(string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, conn);
+        return await command.ExecuteScalarAsync();
+    }
+    var owner = await Sql("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='vnm_timetracker'");
+    if (owner != null && !Equals(owner, "vnm_user"))
+        throw new LocalSetupException("Владелец vnm_timetracker отличается от vnm_user. Проверьте сервер и порт.");
+    if (await Sql("SELECT 1 FROM pg_roles WHERE rolname='vnm_user'") == null)
+    {
+        if (owner != null) throw new LocalSetupException("Не найдена роль владельца vnm_user.");
+        await Sql($"CREATE ROLE vnm_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '{secret}'");
+    }
+    else
+    {
+        var probe = new NpgsqlConnectionStringBuilder(user.ConnectionString) { Database = "postgres" };
+        await using var existing = new NpgsqlConnection(probe.ConnectionString);
+        try { await existing.OpenAsync(); }
+        catch (PostgresException e) when (e.SqlState is "28P01" or "28000")
+        {
+            throw new LocalSetupException("[APP_LOGIN] Сервер отклонил вход vnm_user. Проверьте порт и исходный ключ Windows.");
+        }
+    }
+    if (owner == null) await Sql("CREATE DATABASE vnm_timetracker OWNER vnm_user ENCODING 'UTF8' TEMPLATE template0");
+}
+
+internal sealed class LocalSetupException(string message) : Exception(message);
