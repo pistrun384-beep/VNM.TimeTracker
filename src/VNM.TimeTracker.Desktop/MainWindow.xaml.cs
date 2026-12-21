@@ -62,6 +62,8 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName == nameof(model.Editing) && model.Editing)
                 Dispatcher.InvokeAsync(() => EditorCard.BringIntoView(), DispatcherPriority.Loaded);
+            if (e.PropertyName == nameof(model.Overview) || e.PropertyName == nameof(model.InWorkspace))
+                Dispatcher.InvokeAsync(() => AnimateCurrentPanel(model), DispatcherPriority.Loaded);
             if (e.PropertyName != nameof(model.Message) && e.PropertyName != nameof(model.Busy)) return;
             noticeVersion++;
             noticeTimer?.Stop();
@@ -95,6 +97,32 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) => noticeTimer?.Stop();
         Loaded += async (_, _) => await model.RefreshCommand.ExecuteAsync(null);
+    }
+
+    private void AnimateCurrentPanel(MainViewModel model)
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+
+        UIElement panel = model.Overview ? DashboardPanel : WorkspacePanel;
+        if (!panel.IsVisible) return;
+
+        panel.BeginAnimation(OpacityProperty, null);
+        panel.RenderTransform.BeginAnimation(TranslateTransform.XProperty, null);
+        panel.Opacity = 0;
+        if (panel.RenderTransform is TranslateTransform transform) transform.X = 8;
+
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = easing,
+            FillBehavior = FillBehavior.Stop
+        });
+        if (panel.RenderTransform is TranslateTransform slide)
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(260))
+            {
+                EasingFunction = easing,
+                FillBehavior = FillBehavior.Stop
+            });
     }
 
     private void JournalWheel(object sender, MouseWheelEventArgs e)
