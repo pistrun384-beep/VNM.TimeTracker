@@ -50,7 +50,7 @@ $exe = Join-Path $out 'VNM.TimeTracker.Desktop.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing $exe" }
 
 function Assert-VnmPackageLayout([string]$Folder) {
-    $rootFiles = @('VNM.TimeTracker.Desktop.exe','START.txt','VERSION.txt')
+    $rootFiles = @('VNM.TimeTracker.Desktop.exe','START.txt','VERSION.txt','LICENSE')
     $required = $rootFiles + @('postgres/bin/postgres.exe','postgres/bin/initdb.exe','postgres/bin/pg_ctl.exe')
     foreach ($item in $required) {
         if (!(Test-Path -LiteralPath (Join-Path $Folder $item) -PathType Leaf)) { throw "Incomplete package: $item" }
@@ -86,6 +86,7 @@ $origin = if ($Local) { 'Local Windows build' } else {
 }
 @("VNM.TimeTracker $version", "Commit $sha", $origin) | Set-Content "$out/VERSION.txt" -Encoding utf8
 Copy-Item tools/ci/START.txt $out
+Copy-Item LICENSE $out
 
 # Stage only runtime files, never the source cluster or profile.
 $runtime = Join-Path $out 'postgres'
