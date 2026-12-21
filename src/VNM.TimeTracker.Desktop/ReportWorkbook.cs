@@ -272,7 +272,7 @@ public static class ReportWorkbook
     {
         try
         {
-            using var xml = XmlWriter.Create(file, new XmlWriterSettings { Indent = true });
+            using var xml = XmlWriter.Create(file, new XmlWriterSettings { Indent = true, NewLineHandling = NewLineHandling.Entitize });
             xml.WriteStartElement("Report");
             xml.WriteAttributeString("isDemo", XmlConvert.ToString(demo));
             xml.WriteAttributeString("totalHours", XmlConvert.ToString(orders.Sum(o => o.TotalHours)));

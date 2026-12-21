@@ -49,6 +49,8 @@ public partial class ReportSelection : ObservableObject
 
     public bool InvalidPeriod => FromDate?.Date > ToDate?.Date;
     public bool HasFilters => FromDate != null || ToDate != null || Query.Length > 0;
+    // Blank input can be reset, but does not narrow the report or invalidate an estimate.
+    private bool FiltersApplied => FromDate != null || ToDate != null || !string.IsNullOrWhiteSpace(Query);
     public bool CanExport => !InvalidPeriod && SelectedCount > 0;
     public int RowCount { get; private set; }
     public string FilterLabel => $"Дата завершения с {FromDate?.ToString("dd.MM.yyyy") ?? "начала учёта"} " +
@@ -186,7 +188,7 @@ public partial class ReportSelection : ObservableObject
     {
         get
         {
-            if (HasFilters) return "Сбросьте фильтры для сравнения всего заказа.";
+            if (FiltersApplied) return "Сбросьте фильтры для сравнения всего заказа.";
             if (comparisonOrder == null) return "Выберите один заказ для сравнения.";
             var order = comparisonOrder.Order;
             var caption = order.IsCompleted ? "Итог" : "Промежуточный итог";
@@ -218,7 +220,7 @@ public partial class ReportSelection : ObservableObject
             total += choice.Hours;
         }
         (SelectedCount, RowCount, TotalHours) = (selected, count, total);
-        var next = selected == 1 && !HasFilters ? included : null;
+        var next = selected == 1 && !FiltersApplied ? included : null;
         if (comparisonOrder != next)
         {
             comparisonOrder = next;

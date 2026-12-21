@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using VNM.TimeTracker.Application;
+using VNM.TimeTracker.Desktop;
 using VNM.TimeTracker.Domain;
 using VNM.TimeTracker.Infrastructure;
 
@@ -120,8 +121,21 @@ if (args[0] == "--verify")
     return;
 }
 
-await using (var db = ProductionContext.FromEnvironment())
+if (args[0] == "--local")
 {
+    // Use the same schema check and verified pre-upgrade backup as the Windows client.
+    try { await DatabaseStartup.PrepareAsync(); }
+    catch (DatabaseStartupException error)
+    {
+        Console.Error.WriteLine(error.Message);
+        Environment.ExitCode = 1;
+        return;
+    }
+}
+else
+{
+    // Verify idempotence only on the disposable CI database.
+    await using var db = ProductionContext.FromEnvironment();
     await db.Database.MigrateAsync();
     await db.Database.MigrateAsync();
 }

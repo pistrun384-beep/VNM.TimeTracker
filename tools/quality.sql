@@ -8,14 +8,17 @@ WITH checks AS (
         (SELECT 1 FROM "Work" w WHERE w."OrderNumber" = o."Number" AND w."State" IN (0,1))
     UNION ALL
     SELECT 'error', 'invalid_period', count(*) FROM "Work"
-    WHERE "Finished" < "Started" OR ("State" IN (2,3) AND "Finished" IS NULL)
+    WHERE NOT isfinite("Started") OR NOT isfinite("Finished")
+       OR "Finished" < "Started" OR ("State" IN (2,3) AND "Finished" IS NULL)
     UNION ALL
     SELECT 'error', 'invalid_hours', count(*) FROM "Work"
     WHERE "Hours" < 0 OR ("State" = 2 AND "Hours" = 0)
     UNION ALL
     SELECT 'review', 'hours_above_calendar', count(*) FROM "Work"
     WHERE "State" = 2 AND "Finished" >= "Started"
-      AND "Hours" > 24::numeric * (1 + ("Finished" - "Started"))
+      AND CASE WHEN isfinite("Started") AND isfinite("Finished")
+               THEN "Hours" > 24::numeric * (1 + ("Finished" - "Started"))
+               ELSE false END
     UNION ALL
     SELECT 'review', 'same_name_in_department', count(*) FROM (
         SELECT 1 FROM "Employee" WHERE "IsActive" AND "Role" = 1
